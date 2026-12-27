@@ -35,6 +35,7 @@
 #include "campaign.h"
 #include "lang.h"
 #include "voices.h"
+#include "soundfix.h"
 #include "mpbots.h"
 #include "net.h"
 
@@ -1018,6 +1019,8 @@ void Init(HMODULE self) {
     // Before the game first opens its sound files (App_StartRunning).
     voices::Install(g_dir, Log);
     voices::Set(IniGet("Display", "Voices", "auto"), IniGet("Display", "Language", "en"));
+
+    Log("sound start fix: %s", soundfix::Install() ? "installed" : "FAILED (unexpected code)");
 
     // The engine's timer/audio threads (timeSetEvent callbacks, SuspendThread)
     // race and can deadlock on multi-core CPUs; GOG's DDrawCompat pins the game

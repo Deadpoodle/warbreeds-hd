@@ -228,6 +228,9 @@ Fixes
   - A selected Gene Lab's rally point and a Warp's or Summoner's target
     are drawn in the right place at every zoom (they were drawn with the
     interface, not the battlefield).
+  - Big battles no longer slow to a crawl. A 1998 sound bug could start a
+    sound at its own end: it played nothing and held the whole game up,
+    over and over once a battle got busy.
   - A 1998 crash in long games: the game's memory of an enemy building seen
     earlier could, once that building was destroyed out of sight and its
     number reused, be read from the wrong thing and crash (divide by zero).

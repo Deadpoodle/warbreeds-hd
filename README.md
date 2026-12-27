@@ -232,6 +232,7 @@ The French and German files have no "Collector complete" or "Healer complete". W
 - Loading a campaign save from inside a skirmish no longer sets the loaded game up as a skirmish.
 - Redraws the whole battlefield every frame. The original only redrew what it had marked as changed, and fast flying units left trails of old copies behind them.
 - A selected Gene Lab's rally point, and a Warp's or Summoner's target, are drawn in the right place at every zoom. The game drew them with the interface, which isn't scaled like the battlefield.
+- Big battles no longer slow to a crawl. A 1998 sound bug could start a sound at its own end: it played nothing and held the whole game up for 20 ms, over and over once a battle got busy. Those sounds are now heard too.
 - The Esc menu opens at the first press. The game held every screen change back while a voice line played, and dropped further presses meanwhile.
 - The Viper (the Magha flyer) no longer loses its body at some zoom levels, leaving only its head gizmo. The game's routine for drawing unit bodies draws nothing on a frame whose width isn't a multiple of 4, so every frame width is now one.
 - In Settings, "More above" and "More below" light up at their own size when you point at them; they used to switch to the large font and be cut off.

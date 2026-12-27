@@ -1822,6 +1822,10 @@
 0x4bb250	AISquad::Update	H: target search via World 0x453d20 / 0x4501e0, attack [ai]	void __fastcall AISquad::Update(AISquad * self)
 0x4bbb70	AISquad::AttackTarget	M: issues the Attack executor 0x461ea0 [ai]
 0x4bbd20	AISquad::Stop	M: Stop executor 0x461d00 [ai]
+0x4c9034	Sound_Play	H: locks the sound (+0x38), sets playing (+0x28), calls Start (vtable +0x14) [soundfix.cpp]
+0x4cb9fa	Sound_Start	H: Stop, then plays from +0xdc; slot 0x509b5c [soundfix.cpp]
+0x4cbb20	Sound_Stop	H: if +0xa0 (started) stores the device position in +0xdc; slot 0x509b60 [soundfix.cpp]
+0x4cc364	Sound_Worker	H: one pseudo-thread per sound; waits for event +0xa8, fills buffers with 0x4cbd13 [soundfix.cpp]
 0x4d6935	Mohawk_DrawImage	M: engine image-draw routine (hooked by the debug caller log as "DrawImage") [diag.cpp]
 0x4d69a6	Mohawk_DrawImage2	M: second engine image-draw routine ("DrawImage2") [diag.cpp]
 0x4d71dd	Mohawk_ChangeDisplaySettings	H: calls ChangeDisplaySettingsA(mode, CDS_FULLSCREEN) directly on every resolution change [WIKI_LOG, render.cpp]
