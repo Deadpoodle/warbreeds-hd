@@ -2666,7 +2666,7 @@ void TestTurn(int t) {
 
 constexpr uintptr_t kVSetStance = 0xa0, kVLocalSlot = 0xd0;  // Cmd virtuals
 constexpr uintptr_t kStanceExecCall = 0x45bcb7, kStanceExec = 0x462e20;  // in CommandList::Execute (MP)
-constexpr uintptr_t kSlots = 4, kSlotSize = 0x28, kSlotUsed = 0, kSlotHuman = 0x24;  // cmd+4: tPlayerSlot[8]
+constexpr uintptr_t kSlots = 4, kSlotSize = 0x28, kSlotUsed = 0;  // cmd+4: tPlayerSlot[8]
 // Version 2 (0.21.0): Delete destroys an own building, a command older copies don't know.
 constexpr int kHelloVersion = 2, kHelloTimeout = 250, kHelloId = 0xffff;
 
@@ -2699,9 +2699,11 @@ void DestroyNow(int id) {
           PlayerOf(t));
 }
 
+// A player in this slot (1; a computer player is 2). Not +0x24: the lobby (0x48c9c0)
+// sets that for its first row only, so it finds the host and none of the others.
 bool SlotHuman(int i) {
     char* slot = (char*)Cmd() + kSlots + i * kSlotSize;
-    return slot[kSlotUsed] && *(short*)(slot + kSlotHuman);
+    return slot[kSlotUsed] == 1;
 }
 
 void SendHello() {
