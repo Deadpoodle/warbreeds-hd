@@ -147,6 +147,8 @@ All the announcements are in one file, `GLOBSFX.MHK`. The sound effects file, `S
 
    The change is immediate. A file that isn't a WarBreeds `GLOBSFX.MHK` is ignored (the log, `WarBreedsHD.log`, says so) and English plays instead.
 
+The French and German files have no "Collector complete" or "Healer complete". WarBreeds HD puts them together from other lines in your own file and keeps the result beside it as `GLOBSFX-complete.MHK` (safe to delete; it is made again). To use your own recordings instead, put `collector_complete.wav` and `healer_complete.wav` (16-bit PCM) in the same folder. Thanks to Xario123 for working out the lines.
+
 ## What it does
 
 **Display**

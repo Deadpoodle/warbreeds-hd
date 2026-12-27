@@ -209,7 +209,8 @@ Fixes
   - French and German voices: the Plasma Cannon said "Turret complete",
     and the Collector and Healer named other buildings (the original
     localized voice files have no lines for those two). The Plasma Cannon
-    now says its own line; the Collector and Healer stay silent.
+    now says its own line, and the Collector's and Healer's are put
+    together from words in your own voice file.
   - The map editor's status line named the selected item in English.
   - Short stalls in long games: units waiting for the turn's pathfinding
     all searched at once a turn later (one turn took 61 ms), and a unit
@@ -287,6 +288,12 @@ game audio comes with the patch, and your English voices are never changed.
    English, or a language you added - those voices, whatever the text.
    The change is immediate. A file that isn't a WarBreeds GLOBSFX.MHK is
    ignored (WarBreedsHD.log says so) and English plays instead.
+
+The French and German files have no "Collector complete" or "Healer
+complete". WarBreeds HD puts them together from other lines in your file and
+keeps the result beside it as GLOBSFX-complete.MHK (safe to delete; it is
+made again). To use your own recordings, put collector_complete.wav and
+healer_complete.wav (16-bit PCM) in the same folder.
 
 
 SKIRMISH TEAMS, COLOURS AND SAVES

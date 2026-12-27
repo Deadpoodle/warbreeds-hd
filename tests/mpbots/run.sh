@@ -100,23 +100,26 @@ check $s "lobby"; grep FAIL "$(r lobby)" || true
 
 if [ -n "$VOICES" ]; then
   python tests/mpbots/makewavs.py "$OUT/wavs"
-  for l in fr de; do for k in none good one bits8 empty long junk; do
+  for l in fr de; do for k in other none good one bits8 empty long junk; do
     d=$OUT/voice-$l-$k; cp -r "$OUT/tmpl" "$d"; mkdir -p "$d/Voices/$l"
     cp "$VOICES/$l/GLOBSFX.MHK" "$d/Voices/$l/"
-    [ $k = none ] || cp "$OUT/wavs/$k/"*.wav "$d/Voices/$l/"
+    case $k in other) python tests/mpbots/makewavs.py --other "$d/Voices/$l/GLOBSFX.MHK";; none) ;; *) cp "$OUT/wavs/$k/"*.wav "$d/Voices/$l/";; esac
+    cp "$d/Voices/$l/GLOBSFX.MHK" "$d/before.MHK"
     (cd "$d" && VOICE=1 VOICELANG=$l BOTTEST=x timeout 60 ./WARBREED.EXE > /dev/null 2>&1 || true) &
   done; done; wait
   for l in fr de; do
-    n=$OUT/voice-$l-none
-    for k in none good one bits8 empty long junk; do
+    n=$OUT/voice-$l-none o=$OUT/voice-$l-other
+    for k in other none good one bits8 empty long junk; do
       d=$OUT/voice-$l-$k
-      [ "$(grep -c 'decoded: 0' "$(r voice-$l-$k)")" = 5 ] && cmp -s "$d/Voices/$l/GLOBSFX.MHK" "$VOICES/$l/GLOBSFX.MHK" && s=0 || s=1
-      if [ $k = good ]; then  # the healer's old line moves to the Plasma Cannon, the others stay
-        cmp -s "$d/voice-110.raw" "$n/voice-10c.raw" && cmp -s "$d/voice-105.raw" "$n/voice-105.raw" && cmp -s "$d/voice-107.raw" "$n/voice-107.raw" &&
-          ! cmp -s "$d/voice-106.raw" "$n/voice-106.raw" && ! cmp -s "$d/voice-10c.raw" "$n/voice-10c.raw" || s=1
-      else  # unusable lines: as without them
-        for i in 105 106 107 10c 110; do cmp -s "$d/voice-$i.raw" "$n/voice-$i.raw" || s=1; done
+      [ "$(grep -c 'decoded: 0' "$(r voice-$l-$k)")" = 5 ] && cmp -s "$d/Voices/$l/GLOBSFX.MHK" "$d/before.MHK" && s=0 || s=1
+      if [ $k = other ]; then  # recordings the lines can't be made from: nothing added
         [ ! -f "$d/Voices/$l/GLOBSFX-complete.MHK" ] || s=1
+      elif [ $k = none ] || [ $k = good ]; then  # the healer's old line moves to the Plasma Cannon, the others stay
+        cmp -s "$d/voice-110.raw" "$o/voice-10c.raw" && cmp -s "$d/voice-105.raw" "$o/voice-105.raw" && cmp -s "$d/voice-107.raw" "$o/voice-107.raw" &&
+          ! cmp -s "$d/voice-106.raw" "$o/voice-106.raw" && ! cmp -s "$d/voice-10c.raw" "$o/voice-10c.raw" || s=1
+        [ $k = none ] || ! cmp -s "$d/voice-106.raw" "$n/voice-106.raw" || s=1
+      else  # unusable .wav files: the lines made from the player's file, as without them
+        for i in 105 106 107 10c 110; do cmp -s "$d/voice-$i.raw" "$n/voice-$i.raw" || s=1; done
       fi
       check $s "voices $l, $k"
     done

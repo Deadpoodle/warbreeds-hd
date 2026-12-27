@@ -61,8 +61,9 @@ constexpr uintptr_t kSceneCmd = 0x5792d0, kSceneCmdId = 0x5792d4;
 // 0x106 (Collector) says "Cannon complete", which no building is called; 0x10c
 // (Healer) says "Plasma Cannon complete"; 0x110 (Plasma Cannon) is a copy of
 // 0x107's "Turret complete". They have no Collector or Healer line. With those
-// voices the Plasma Cannon plays 0x10c, and the Collector and the Healer nothing,
-// unless their lines were added (BuildMerged below), which puts all three right.
+// voices an archive with the two lines added is opened instead (BuildMerged below),
+// which puts all three right. Without it (a file the lines can't be made from) the
+// Plasma Cannon plays 0x10c, and the Collector and the Healer nothing.
 constexpr uintptr_t kCompleteSoundCall = 0x40df51, kPlaySound = 0x464070;
 
 void __cdecl HookCompleteSound(int id, int volume, int rate, int a, int b) {
@@ -157,9 +158,11 @@ bool Good(const std::string& code) {
 }
 
 // --- added lines ------------------------------------------------------------------
-// Voices/<code>/collector_complete.wav and healer_complete.wav: the two lines the
-// French and German releases lack. When both are there, a complete archive is made
-// from the player's own GLOBSFX.MHK (never changed) and opened in its place:
+// The French and German releases have no "Collector complete" or "Healer complete".
+// They are spliced from other lines in the player's own GLOBSFX.MHK (kSplices), so
+// no game audio comes with the mod; or the player's own collector_complete.wav and
+// healer_complete.wav, when both are in Voices/<code>. A complete archive is made
+// from the GLOBSFX.MHK (never changed) and opened in its place:
 //   0x106 = the Collector's line, 0x10c = the Healer's,
 //   0x110 = what 0x10c held, "Plasma Cannon complete".
 // It is the original file with the two sounds and a new directory after it.
@@ -198,6 +201,17 @@ const int kImaIndex[8] = {-1, -1, -1, -1, 2, 4, 6, 8};
 
 struct Ima {
     int value = 0, index = 0;
+    int Decode(int code) {
+        int step = kImaStep[index], moved = step >> 3;
+        if (code & 4) moved += step;
+        if (code & 2) moved += step >> 1;
+        if (code & 1) moved += step >> 2;
+        value += code & 8 ? -moved : moved;
+        value = value > 32767 ? 32767 : value < -32768 ? -32768 : value;
+        index += kImaIndex[code & 7];
+        index = index < 0 ? 0 : index > 88 ? 88 : index;
+        return value;
+    }
     int Encode(int sample) {
         int step = kImaStep[index], diff = sample - value, code = 0;
         if (diff < 0) code = 8, diff = -diff;
@@ -213,9 +227,16 @@ struct Ima {
     }
 };
 
-// A 16-bit PCM .wav (mono or stereo) as a tWAV resource; empty if it isn't one.
-std::vector<uint8_t> SoundResource(const std::string& path) {
-    std::vector<uint8_t> w, out;
+struct Pcm {
+    uint32_t rate = 0, channels = 0;
+    std::vector<int16_t> samples;  // interleaved; none: not usable
+    size_t Frames() const { return channels ? samples.size() / channels : 0; }
+};
+
+// A 16-bit PCM .wav (mono or stereo).
+Pcm ReadWav(const std::string& path) {
+    std::vector<uint8_t> w;
+    Pcm out;
     if (!ReadAll(path, w) || w.size() < 44 || memcmp(&w[0], "RIFF", 4) || memcmp(&w[8], "WAVE", 4)) return out;
     auto le16 = [&](size_t i) { return (uint32_t)(w[i] | w[i + 1] << 8); };
     auto le32 = [&](size_t i) { return le16(i) | le16(i + 2) << 16; };
@@ -234,9 +255,18 @@ std::vector<uint8_t> SoundResource(const std::string& path) {
     if (!data || format != 1 || bits != 16 || channels < 1 || channels > 2 || rate < 4000 || rate > 48000) return out;
     size_t frames = size / (2 * channels);
     if (!frames || frames > rate * 30) return out;
-    std::vector<uint8_t> coded;
+    out.rate = rate, out.channels = channels;
+    for (size_t k = 0; k < frames * channels; ++k) out.samples.push_back((int16_t)le16(data + 2 * k));
+    return out;
+}
+
+// Samples as a tWAV resource.
+std::vector<uint8_t> SoundResource(const Pcm& pcm) {
+    std::vector<uint8_t> out, coded;
+    const uint32_t rate = pcm.rate, channels = pcm.channels;
+    const size_t frames = pcm.Frames();
     Ima a, b;
-    auto sample = [&](size_t k) { return k < frames * channels ? (int)(int16_t)le16(data + 2 * k) : 0; };
+    auto sample = [&](size_t k) { return k < pcm.samples.size() ? pcm.samples[k] : 0; };
     if (channels == 2)
         for (size_t k = 0; k < frames; ++k) {
             int left = a.Encode(sample(2 * k)), right = b.Encode(sample(2 * k + 1));
@@ -255,6 +285,106 @@ std::vector<uint8_t> SoundResource(const std::string& path) {
     Put16(out, 0), Put32(out, 0), Put32(out, 0);
     out.insert(out.end(), coded.begin(), coded.end());
     return out;
+}
+
+// The two lines, spliced from three of the archive's: 0x11a (starts with the
+// Collector's name), 0x120 (the Healer's) and 0x102 (ends with "complete"). Worked
+// out by Xario123, whose recordings these follow to the sample. A piece plays its
+// sound from frame `from` at frame `at` of the line, up to `end`, with straight
+// fades of `in` and `out` frames; pieces that overlap are added together.
+constexpr int kLineSounds[] = {0x102, 0x11a, 0x120};
+struct Piece {
+    int sound, from, at, end, in, out;
+};
+struct Splice {
+    const char* code;
+    uint32_t print;  // FNV-1a of the three sounds' coded samples: the recordings the frames were found in
+    std::vector<Piece> collector, healer;
+};
+const Splice kSplices[] = {
+    {"fr", 0xd9df44b9,
+     {{0x11a, 0, 0, 28560, 0, 110}, {0x102, 20895, 28450, 42691, 110, 0}},
+     {{0x120, 0, 0, 20390, 0, 110}, {0x102, 19992, 20280, 35424, 110, 0}}},
+    {"de", 0x5ee975bc,
+     {{0x11a, 0, 0, 16992, 0, 32}, {0x102, 15718, 16960, 45850, 32, 0}},
+     {{0x120, 293, 24, 2425, 146, 175},  // (the name, its long vowel shortened)
+      {0x120, 2112, 2250, 4675, 175, 167},
+      {0x120, 3979, 4508, 6925, 167, 180},
+      {0x120, 5828, 6745, 8640, 180, 160},
+      {0x102, 14717, 9950, 39841, 290, 0}}},
+};
+
+// A sound's coded samples in the archive `d`; null unless 22050 Hz stereo IMA.
+const uint8_t* FindSound(const std::vector<uint8_t>& d, int id, uint32_t& frames) {
+    uint64_t dir = BE32(&d[20]), files = dir + BE16(&d[24]);
+    if (files + 4 > d.size()) return nullptr;
+    uint32_t count = BE32(&d[files]);
+    for (int t = 0, types = BE16(&d[dir + 2]); t < types && dir + 12 + 8 * t <= files; ++t) {
+        if (memcmp(&d[dir + 4 + 8 * t], "tWAV", 4) != 0) continue;
+        uint64_t table = dir + BE16(&d[dir + 8 + 8 * t]);
+        if (table + 2 > files) return nullptr;
+        for (int k = 0, n = BE16(&d[table]); k < n && table + 6 + 4 * k <= files; ++k) {
+            if (BE16(&d[table + 2 + 4 * k]) != id) continue;
+            uint32_t file = BE16(&d[table + 4 + 4 * k]);
+            uint64_t entry = files + 4 + 10 * ((uint64_t)file - 1);
+            if (file < 1 || file > count || entry + 10 > d.size()) return nullptr;
+            uint64_t at = BE32(&d[entry]);
+            if (at + 12 > d.size() || memcmp(&d[at], "MHWK", 4) || memcmp(&d[at + 8], "WAVE", 4)) return nullptr;
+            uint64_t end = at + (BE16(&d[entry + 4]) | d[entry + 6] << 16);  // (the sound's own header says 32 too few)
+            if (end > d.size()) end = d.size();
+            for (uint64_t c = at + 12; c + 8 <= end; c += 8 + (uint64_t)BE32(&d[c + 4])) {
+                if (memcmp(&d[c], "Data", 4) != 0) continue;
+                if (c + 28 > end || BE16(&d[c + 8]) != 22050 || d[c + 15] != 2 || BE16(&d[c + 16]) != 1) return nullptr;
+                frames = BE32(&d[c + 10]);
+                return c + 28 + frames <= end ? &d[c + 28] : nullptr;
+            }
+            return nullptr;
+        }
+    }
+    return nullptr;
+}
+
+// Both lines from the archive's own sounds; false if it hasn't the known recordings.
+bool SpliceLines(const std::string& code, const std::vector<uint8_t>& d, Pcm& collector, Pcm& healer) {
+    const Splice* splice = nullptr;
+    for (const Splice& s : kSplices)
+        if (code == s.code) splice = &s;
+    if (!splice || d.size() < 28) return false;
+    std::map<int, Pcm> sounds;
+    uint32_t print = 2166136261u;
+    for (int id : kLineSounds) {
+        uint32_t frames = 0;
+        const uint8_t* coded = FindSound(d, id, frames);
+        if (!coded) return false;
+        Pcm& pcm = sounds[id];
+        pcm.rate = 22050, pcm.channels = 2;
+        Ima left, right;
+        for (uint32_t k = 0; k < frames; ++k) {
+            print = (print ^ coded[k]) * 16777619u;
+            pcm.samples.push_back(left.Decode(coded[k] >> 4)), pcm.samples.push_back(right.Decode(coded[k] & 15));
+        }
+    }
+    if (print != splice->print) return false;
+    auto make = [&](const std::vector<Piece>& pieces) {
+        Pcm out;
+        out.rate = 22050, out.channels = 2;
+        std::vector<int> mix(2 * pieces.back().end);
+        for (const Piece& p : pieces) {
+            const std::vector<int16_t>& from = sounds[p.sound].samples;
+            for (int n = p.at; n < p.end; ++n) {
+                size_t k = 2 * (size_t)(p.from + n - p.at);
+                if (k + 1 >= from.size()) break;
+                double gain = 1;
+                if (n - p.at < p.in) gain = (n - p.at + 0.5) / p.in;
+                if (p.end - n <= p.out) gain = (p.end - n - 0.5) / p.out;
+                mix[2 * n] += (int)(from[k] * gain), mix[2 * n + 1] += (int)(from[k + 1] * gain);
+            }
+        }
+        for (int v : mix) out.samples.push_back(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+        return out;
+    };
+    collector = make(splice->collector), healer = make(splice->healer);
+    return true;
 }
 
 // The archive `d` with the lines added; false (d unusable) if it isn't laid out as expected.
@@ -306,23 +436,33 @@ bool AddLines(std::vector<uint8_t>& d, const std::vector<uint8_t>& collector, co
     return true;
 }
 
-// The complete archive's path, made if need be; "" without the added lines.
+// The complete archive's path, made if need be; "" if there are no lines to add.
 std::string BuildMerged(const std::string& code) {
     std::string dir = g_dir + "Voices\\" + code + "\\";
     std::string c = dir + "collector_complete.wav", h = dir + "healer_complete.wav";
-    if (Stamp(c).empty() || Stamp(h).empty()) return "";
     static std::map<std::string, std::string> made;  // the files' versions -> the result, for alt-tab
     std::string key = code + "|" + Stamp(FileOf(code)) + "|" + Stamp(c) + "|" + Stamp(h);
     auto it = made.find(key);
     if (it != made.end()) return it->second;
     std::string& result = made[key];
-    std::vector<uint8_t> collector = SoundResource(c), healer = SoundResource(h), d, there;
-    if (collector.empty() || healer.empty()) {
-        g_log("voices: %s is not a 16-bit PCM .wav, mono or stereo; the added lines are ignored",
-              collector.empty() ? c.c_str() : h.c_str());
+    std::vector<uint8_t> d, there;
+    if (!ReadAll(FileOf(code), d)) return "";
+    Pcm collector, healer;
+    bool own = !Stamp(c).empty() && !Stamp(h).empty();
+    if (own) {
+        collector = ReadWav(c), healer = ReadWav(h);
+        if (collector.samples.empty() || healer.samples.empty()) {
+            g_log("voices: %s is not a 16-bit PCM .wav, mono or stereo; the added lines are ignored",
+                  collector.samples.empty() ? c.c_str() : h.c_str());
+            own = false;
+        }
+    }
+    if (!own && !SpliceLines(code, d, collector, healer)) {
+        g_log("voices: no Collector or Healer line: %s holds other recordings than the ones they are made from",
+              FileOf(code).c_str());
         return "";
     }
-    if (!ReadAll(FileOf(code), d) || !AddLines(d, collector, healer)) {
+    if (!AddLines(d, SoundResource(collector), SoundResource(healer))) {
         g_log("voices: the lines could not be added to %s", FileOf(code).c_str());
         return "";
     }
@@ -336,7 +476,8 @@ std::string BuildMerged(const std::string& code) {
             size_t n = fwrite(d.data(), 1, d.size(), f);
             if (fclose(f) != 0 || n != d.size()) continue;
         }
-        g_log("voices: Collector and Healer lines added (%s)%s", path.c_str(), same ? "" : ": written");
+        g_log("voices: Collector and Healer lines added, %s (%s)%s", own ? "from the player's .wav files" : "from the file's own words",
+              path.c_str(), same ? "" : ": written");
         return result = path;
     }
     g_log("voices: the archive with the added lines could not be written; without them");
