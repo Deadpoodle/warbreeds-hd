@@ -35,11 +35,28 @@ void __fastcall FakeSend(void*, void*, char* list) {
     c.w.assign(d, d + F<int>(list, 0x14));
     g_sent[c.op & 255]++;
     g_queue.push_back(c);
-    // The other player's machine, saying the same (or, once corrupted, something else).
+    // The other humans' machines, saying the same (or, once corrupted, something else).
+    // OTHERVER: the last human has that WarBreeds HD version; 0 = no WarBreeds HD, no hello.
     if (c.op == 0x48 && c.w.size() == 2) {
-        unsigned short id = c.w[0];
-        if (id == 0xffff && (c.w[1] & 0xff00) == 0x5700) c.w[1] ^= 2, g_queue.push_back(c);
-        else if (id >= 0xffe0 && id < 0xffe8) { c.w[0] ^= 1; ++g_checks; if (Env("CORRUPT", 0) && g_checks * 100 >= Env("CORRUPT", 0)) c.w[1] ^= 0x1234; g_queue.push_back(c); }
+        const unsigned short id = c.w[0], word = c.w[1];
+        const int humans = Env("HUMANS", 2), other = Env("OTHERVER", -1);
+        const bool hello = id == 0xffff && (word & 0xff00) == 0x5700, check = id >= 0xffe0 && id < 0xffe8;
+        if (check) ++g_checks;
+        const int me = hello ? word >> 1 & 7 : id & 7;
+        for (int i = 0; i < humans && (hello || check); ++i) {
+            if (i == me) continue;
+            const bool odd = i == humans - 1 && other >= 0;
+            if (hello) {
+                if (odd && other == 0) continue;
+                c.w[1] = (short)((word & ~0xe) | i << 1);
+                if (odd) c.w[1] = (short)((c.w[1] & ~0xf0) | other << 4);
+            } else {
+                if (odd) continue;  // an older copy doesn't check
+                c.w[0] = (short)(0xffe0 + i);
+                c.w[1] = (short)(Env("CORRUPT", 0) && g_checks * 100 >= Env("CORRUPT", 0) ? word ^ 0x1234 : word);
+            }
+            g_queue.push_back(c);
+        }
     }
 }
 int __fastcall FakeFrames(void*, void*) { return 8; }
@@ -201,7 +218,8 @@ void BotTestRun(void (*log)(const char*, ...)) {
     const int humans = Env("HUMANS", 2);
     for (int i = 0; i < humans; ++i) {
         char* q = s + i * 0x28;
-        q[0] = 1; snprintf(q + 1, 0x17, "Player%d", i); F<int>(q, 0x18) = 101 + i; q[0x1c] = (char)(i * 2 & 3); q[0x1d] = (char)(0xbf + 8 * i); q[0x1e] = 1; F<short>(q, 0x24) = 1;
+        q[0] = 1; snprintf(q + 1, 0x17, "Player%d", i); F<int>(q, 0x18) = 101 + i; q[0x1c] = (char)(i * 2 & 3); q[0x1d] = (char)(0xbf + 8 * i); q[0x1e] = 1;
+        F<short>(q, 0x24) = i == 0;  // as the lobby leaves it (0x48c9c0): set for the first row only
     }
     if (int c = Env("CHOICES", 0)) mpbots::TestChoices(c);
     F<int>(s, 0x220) = bots; F<int>(s, 0x228) = 3; F<int>(s, 0x22c) = 1; F<int>(s, 0x21c) = 1;

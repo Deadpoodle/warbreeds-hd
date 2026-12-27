@@ -33,18 +33,6 @@ Today the install is manual: copy three items next to `WARBREED.EXE`.
 ### Multiplayer extras
 Multiplayer works again as of v0.13.2 (LAN and Internet over TCP/IP, up to four players). Possible additions:
 
-- **Humans against computer players.** Researched and planned, then shelved. The findings, for picking it up later:
-  - The 1998 game nearly supports it. In multiplayer, `AssignPlayers 0x43bd40` turns map players with no human slot into computer players while the session AI count (`settings+0x220`) is above 0.
-  - The host's Start routine `0x48d330` zeroes that count at `0x48d424`.
-  - The options dialog hides the AI Players button in multiplayer (`jne` at `0x48aed7`; layout shift at `0x48affb`).
-  - The count already reaches every client inside the DirectPlay player data block.
-  - Computer players aren't allied with each other in multiplayer: the loop at `0x43c06d` is single-player only.
-  - Running the AI on every machine looks deterministic. It uses only the synced random generator `0x471320` and game-turn timers. Guards still needed:
-    - force the preference byte `[0x53e0f8]` to 0;
-    - pin the FPU control word in `SimulateTurn 0x463080`;
-    - execute the three AI moves that go through the network command path directly;
-    - add a desync check that hashes every random draw (the call at `0x47137d`).
-  - Agreed design: computer players are all on one team, humans pick teams in the lobby, and the stock 4-human limit stays.
 - **Custom maps in multiplayer.** Maps made in the editor are saved to `DATA\MAPS\`.
   - Untested: it may already work if every player copies the same `.WBM` file into that folder. The lobby tracks whether each player has the map (a has-map flag per slot, checked at Start by `0x45d650`) and compares a map checksum (session `+0x230`).
   - To check:

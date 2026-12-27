@@ -467,7 +467,7 @@ struct Draw {
 std::vector<Draw> g_draws;  // ring
 size_t g_drawAt;
 uint32_t g_drawHash;
-int g_checkStart, g_seen[8], g_checks, g_agreed;
+int g_checkStart, g_seen[8], g_agreed[8], g_checks;
 bool g_reported, g_warned;
 int g_turnNow;
 
@@ -490,7 +490,10 @@ void Say(const char* text) {
     snprintf(line, sizeof line, "%s", text);
     ((void(__thiscall*)(void*, int, int, const char*))0x439600)(me, F<unsigned short>(me, 4), 0xff, line);
 }
-bool French() { return lang::Current() == "fr"; }
+const char* InLanguage(const char* en, const char* fr, const char* de) {
+    const std::string& l = lang::Current();
+    return l == "fr" ? fr : l == "de" ? de : en;
+}
 
 std::string StateText(int turn) {
     char b[400];
@@ -562,8 +565,9 @@ void Report(int turn, int slot, uint16_t theirs, uint16_t ours) {
         fclose(f);
         g_log("bots: written to %s", name.c_str());
     }
-    Say(French() ? "Desynchronisation : les parties ne sont plus identiques." :
-                   "Out of sync: the players' games are no longer the same.");
+    Say(InLanguage("Out of sync: the players' games are no longer the same.",
+                   "Desynchronisation : les parties ne sont plus identiques.",
+                   "Nicht mehr synchron: Die Spiele laufen nicht mehr gleich."));
 }
 
 }  // namespace
@@ -634,7 +638,7 @@ bool OnStance(int id, int stance) {
     for (const Snapshot& s : g_snaps) {
         if (s.turn != turn) continue;
         if (s.hash != (uint16_t)stance) Report(turn, slot, (uint16_t)stance, s.hash);
-        else if (slot != LocalSlot() && ++g_agreed % 12 == 1)
+        else if (slot != LocalSlot() && ++g_agreed[slot] % 12 == 1)
             g_log("bots: in sync with slot %d at turn %d (%04x)", slot, turn, s.hash);
         break;
     }
@@ -646,8 +650,9 @@ void OnVersionMismatch() {
     g_warned = true;
     g_log("bots: the players' WarBreeds HD versions differ%s", g_bots ? ": the computer players will go out of sync" : "");
     if (g_bots)
-        Say(French() ? "Bots : tous les joueurs doivent avoir la meme version du mod." :
-                       "Computer players: everyone needs the same WarBreeds HD.");
+        Say(InLanguage("Computer players: everyone needs the same WarBreeds HD.",
+                       "Bots : tous les joueurs doivent avoir la meme version du mod.",
+                       "Computerspieler: Alle brauchen dieselbe WarBreeds-HD-Version."));
 }
 
 void OnTurn(int turn, bool allHd) {
@@ -656,9 +661,10 @@ void OnTurn(int turn, bool allHd) {
         g_snaps.clear();
         g_draws.clear();
         g_drawAt = 0;
-        g_checkStart = g_checks = g_agreed = 0;
+        g_checkStart = g_checks = 0;
         g_drawHash = 0;
         memset(g_seen, 0, sizeof g_seen);
+        memset(g_agreed, 0, sizeof g_agreed);
         g_reported = g_warned = false;
     }
     if (!Multiplayer() || !allHd || g_reported || turn % kCheckTurns) return;

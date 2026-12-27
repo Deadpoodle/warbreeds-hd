@@ -260,7 +260,7 @@ One entry per investigation, oldest first. Each says what the question was, how 
 - **Humans against computer players in multiplayer.**
   - The setup code already turns spare map slots into computer players in multiplayer (`AssignPlayers 0x43bd40`). The host's Start routine zeroes the count at `0x48d424`, and the lobby hides the option.
   - The AI looks deterministic enough for lockstep: it uses only the synced random generator `0x471320` and game-turn timers.
-  - Shelved by choice. The findings are in [`docs/nice-to-have.md`](nice-to-have.md).
+  - Shelved at the time, added later: [`src/mpbots.cpp`](../src/mpbots.cpp) opens with how it works, and [`tests/mpbots`](../tests/mpbots) checks it on simulated machines.
 - **Pathfinding.**
   - Both planners are A* in form but greedy in behaviour, capped, and return a path to the closest node they reached.
   - The movement code accepts that partial path as success.

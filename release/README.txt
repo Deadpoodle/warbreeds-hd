@@ -335,7 +335,19 @@ an error, and earlier versions of this patch broke it too; both are fixed.)
   - IPX, the game's other 1998 option, doesn't exist on modern Windows.
   - After Start, the game takes about half a minute to begin while it
     measures each player's connection.
-  - Two copies on one PC work too; each copy takes its own CPU core.
+  - Two copies on one PC work too; each copy takes its own CPU core. Set
+    TwoCopies=1 under [Compat] in WarBreedsHD.ini first.
+
+Computer players. The host sets AI Players in the lobby's options, as in a
+skirmish. Each one gets a row in the lobby, where the host picks its team,
+colour and clan (left-click: the next one; right-click: back to automatic).
+By default they share a team of their own, against the humans. Everyone needs
+the same WarBreeds HD version: with computer players, a mixed game goes out
+of sync, and a message says so.
+
+The players' games are compared every 100 turns. If they part, a message says
+so and each PC writes WarBreedsHD-desync-slot<N>.txt in the game folder:
+please send every player's file.
 
 Over the Internet. DirectPlay needs every player to be reachable from the
 others: TCP and UDP port 47624 (the host) and 2300-2400 (everyone). WarBreeds
