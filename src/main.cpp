@@ -25,6 +25,7 @@
 #include "layers.h"
 #include "autopilot.h"
 #include "headless.h"
+#include "macmusic.h"
 #include "fonts.h"
 #include "controls.h"
 #include "pathing.h"
@@ -888,6 +889,8 @@ void UpdateMouseCapture() {
 
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
     watchdog::Beat();
+    if ((msg == WM_ERASEBKGND || msg == WM_PAINT) && render::HandleMoviePaint(hwnd, msg))
+        return msg == WM_ERASEBKGND ? 1 : 0;
     // The game ignores WM_RBUTTONDBLCLK (its window class has CS_DBLCLKS), so a
     // quick second right-click would be lost.
     if (msg == WM_RBUTTONDBLCLK) msg = WM_RBUTTONDOWN;
@@ -1013,6 +1016,7 @@ void Init(HMODULE self) {
     if (!g_cfg.enabled) { Log("disabled in WarBreedsHD.ini"); return; }
 
     if (IniInt("Debug", "Headless", 0)) headless::Install(Log);
+    else if (GetEnvironmentVariableA("WBHD_MAC_MUSIC", nullptr, 0)) macmusic::Install(g_dir, Log);
     // Before the game's static initialisers load its string table (this is DllMain).
     lang::Install(g_dir, IniGet("Display", "Language", "en"), Log);
     lang::WriteTemplate();  // for translators: every key with its English, from this copy

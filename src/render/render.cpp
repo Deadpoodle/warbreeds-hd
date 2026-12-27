@@ -3,6 +3,7 @@
 #include "../meter.h"
 #include "../prof.h"
 #include "image.h"
+#include "software.h"
 
 #include <limits.h>
 #include <math.h>
@@ -25,6 +26,43 @@ std::vector<uint32_t> g_movieFrame;
 int g_movieW, g_movieH;
 int g_movieScaling;      // 0 Enhanced, 1 Smooth, 2 Sharp
 bool g_movieOriginalSize;
+
+// Wine can expose the black clear between two GDI calls to a window. Compose
+// the bars and scaled frame off-screen, then publish them with one BitBlt.
+struct MovieBuffer {
+    HDC dc = nullptr;
+    HBITMAP bitmap = nullptr;
+    int width = 0, height = 0;
+    RECT dst{};
+    bool ready = false;
+    unsigned frames = 0, failures = 0;
+
+    void reset() {
+        if (dc) DeleteDC(dc);  // releases the selected bitmap
+        if (bitmap) DeleteObject(bitmap);
+        *this = {};
+    }
+
+    bool ensure(HDC window, int w, int h) {
+        if (dc && width == w && height == h) return true;
+        reset();
+        dc = CreateCompatibleDC(window);
+        bitmap = CreateCompatibleBitmap(window, w, h);
+        if (!dc || !bitmap || !SelectObject(dc, bitmap)) {
+            reset();
+            return false;
+        }
+        width = w;
+        height = h;
+        SetStretchBltMode(dc, HALFTONE);
+        SetBrushOrgEx(dc, 0, 0, nullptr);
+        return true;
+    }
+
+    void present(HDC window) {
+        if (ready && !BitBlt(window, 0, 0, width, height, dc, 0, 0, SRCCOPY)) ++failures;
+    }
+} g_movieBuffer;
 DWORD g_lastPresent;  // GetTickCount of the last PresentFrame
 
 // Widescreen menu background for the current base scene (Menus\<Scene>.png).
@@ -675,7 +713,7 @@ void PresentFrame() {
         }
     }
     if (!g_movieFrame.empty()) {  // a cutscene is on screen
-        ShowMovieFrame(std::vector<uint32_t>(g_movieFrame).data(), g_movieW, g_movieH);
+        ShowMovieFrame(g_movieFrame.data(), g_movieW, g_movieH);
         return;
     }
     g_lastPresent = GetTickCount();
@@ -684,44 +722,35 @@ void PresentFrame() {
         prof::Scope scope("layout");
         BuildLayers();
     }
-    RECT v = g_layers[0].dst;
     if (g_useD3D) {
         prof::Scope scope("gpu");
         d3d11::Present(g_frame, g_layers, ClientW(), ClientH());
         return;
     }
-    // GDI fallback: palette-convert and stretch with halftone filtering.
-    HDC dc = GetDC(g_hwnd);
-    struct {
-        BITMAPINFOHEADER h;
-        RGBQUAD pal[256];
-    } bi{};
-    bi.h = {sizeof(BITMAPINFOHEADER), g_frame.w, -g_frame.h, 1, 8, BI_RGB, 0, 0, 0, 256, 256};
-    memcpy(bi.pal, g_frame.palette, sizeof bi.pal);
-    SetStretchBltMode(dc, HALFTONE);
-    SetBrushOrgEx(dc, 0, 0, nullptr);
-    // The GDI path draws the layers merged in place (no interface scaling).
-    const uint8_t* px = g_frame.pixels.data();
-    std::vector<uint8_t> merged;
-    if (g_frame.split) {
-        merged = g_frame.pixels;
-        for (size_t i = 0; i < merged.size(); ++i) {
-            if (g_frame.hud[i]) merged[i] = g_frame.hud[i];
-            if (g_frame.cursor[i]) merged[i] = g_frame.cursor[i];
-        }
-        px = merged.data();
-    }
-    // Top-down DIB (negative height): source origin is the top-left corner.
-    const RECT& ws = g_layers[0].src;
-    StretchDIBits(dc, v.left, v.top, v.right - v.left, v.bottom - v.top, ws.left, ws.top, ws.right - ws.left,
-                  ws.bottom - ws.top, px,
-                  (BITMAPINFO*)&bi, DIB_RGB_COLORS, SRCCOPY);
-    // Black bars around the viewport.
+    // Wine may have no D3D11 device. Compose at client size so the HUD
+    // stays under its hit targets and the separate menu cursor remains visible.
     int cw = ClientW(), ch = ClientH();
-    HBRUSH black = (HBRUSH)GetStockObject(BLACK_BRUSH);
-    RECT bars[4] = {{0, 0, cw, v.top}, {0, v.bottom, cw, ch}, {0, v.top, v.left, v.bottom}, {v.right, v.top, cw, v.bottom}};
-    for (RECT& b : bars)
-        if (b.right > b.left && b.bottom > b.top) FillRect(dc, &b, black);
+    if (cw <= 0 || ch <= 0) return;
+    static software::Surface surface;
+    surface.begin(cw, ch);
+    uint32_t palette[256];
+    memcpy(palette, g_frame.palette, sizeof palette);
+    for (const Layer& l : g_layers) {
+        const bool menu = l.kind == Layer::MenuCursor;
+        const auto& pixels = menu ? g_frame.menuCursor : l.kind == Layer::Cursor ? g_frame.cursor
+                             : l.kind == Layer::InterfaceScaled ? g_frame.hud : g_frame.pixels;
+        const RECT& s = l.src;
+        const RECT& d = l.dst;
+        surface.blit(pixels, menu ? g_frame.menuCursorSize : g_frame.w, menu ? g_frame.menuCursorSize : g_frame.h,
+                     palette, l.kind != Layer::World, l.fractional ? l.fsrc[0] : s.left,
+                     l.fractional ? l.fsrc[1] : s.top, l.fractional ? l.fsrc[2] - l.fsrc[0] : s.right - s.left,
+                     l.fractional ? l.fsrc[3] - l.fsrc[1] : s.bottom - s.top, d.left, d.top,
+                     d.right - d.left, d.bottom - d.top);
+    }
+    HDC dc = GetDC(g_hwnd);
+    BITMAPINFO bi{};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), cw, -ch, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    SetDIBitsToDevice(dc, 0, 0, cw, ch, 0, 0, 0, ch, surface.pixels.data(), &bi, DIB_RGB_COLORS);
     if (g_settings.showFps && !g_fpsText.empty()) {
         SetBkColor(dc, RGB(0, 0, 0));
         SetTextColor(dc, RGB(255, 255, 255));
@@ -908,17 +937,40 @@ void SetSceneStackProvider(std::vector<std::string> (*fn)(), int captureScenes) 
     if (captureScenes > 1) g_captureAt = captureScenes;
 }
 
+bool HandleMoviePaint(HWND hwnd, UINT msg) {
+    if (hwnd != g_hwnd || g_useD3D || !g_movieBuffer.ready) return false;
+    if (msg == WM_ERASEBKGND) return true;  // the buffer covers the entire client area
+    if (msg != WM_PAINT) return false;
+    PAINTSTRUCT ps{};
+    HDC dc = BeginPaint(hwnd, &ps);
+    if (dc) g_movieBuffer.present(dc);
+    EndPaint(hwnd, &ps);
+    return true;
+}
+
 void ShowMovieFrame(const uint32_t* bgra, int w, int h) {
     if (!bgra) {
+        if (g_gdiLog && !g_useD3D)
+            g_log("gdi: movie buffered frames %u, failures %u", g_movieBuffer.frames, g_movieBuffer.failures);
+        g_movieBuffer.reset();
         g_movieFrame.clear();
         g_movieW = g_movieH = 0;
         return;
     }
-    g_movieFrame.assign(bgra, bgra + (size_t)w * h);
-    g_movieW = w;
-    g_movieH = h;
+    if (w <= 0 || h <= 0) return;
+    // The movie timer fires every 5 ms, much faster than the source video.
+    // Keep the last frame for window repaints without rescaling it on each tick.
+    bool repaint = bgra == g_movieFrame.data();
+    bool changed = !repaint && (w != g_movieW || h != g_movieH || g_useD3D ||
+                                memcmp(bgra, g_movieFrame.data(), (size_t)w * h * sizeof(*bgra)) != 0);
+    if (changed) {
+        g_movieFrame.assign(bgra, bgra + (size_t)w * h);
+        g_movieW = w;
+        g_movieH = h;
+    }
     if (!g_hwnd) return;
     int cw = ClientW(), ch = ClientH();
+    if (cw <= 0 || ch <= 0) return;
     // Fit the screen, keeping the movie's shape (the wide cutscenes fill the
     // width), or as large as it was in the original 640x480 screen.
     double s = std::min((double)cw / w, (double)ch / h);
@@ -931,16 +983,28 @@ void ShowMovieFrame(const uint32_t* bgra, int w, int h) {
         d3d11::PresentMovie(g_movieFrame.data(), w, h, dst, cw, ch);
         return;
     }
+    auto& buffer = g_movieBuffer;
+    bool layoutChanged = cw != buffer.width || ch != buffer.height || !EqualRect(&buffer.dst, &dst);
+    if (!repaint && !changed && !layoutChanged && buffer.ready) return;
     HDC dc = GetDC(g_hwnd);
-    BITMAPINFO bi{};
-    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
-    bi.bmiHeader.biWidth = w;
-    bi.bmiHeader.biHeight = -h;
-    bi.bmiHeader.biPlanes = 1;
-    bi.bmiHeader.biBitCount = 32;
-    PatBlt(dc, 0, 0, cw, ch, BLACKNESS);
-    SetStretchBltMode(dc, HALFTONE);
-    StretchDIBits(dc, dst.left, dst.top, dw, dh, 0, 0, w, h, g_movieFrame.data(), &bi, DIB_RGB_COLORS, SRCCOPY);
+    if (!dc) return;
+    if (buffer.ensure(dc, cw, ch)) {
+        if (changed || layoutChanged || !buffer.ready) {
+            buffer.ready = false;
+            if (layoutChanged) PatBlt(buffer.dc, 0, 0, cw, ch, BLACKNESS);
+            buffer.dst = dst;
+            BITMAPINFO bi{};
+            bi.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+            int lines = StretchDIBits(buffer.dc, dst.left, dst.top, dw, dh, 0, 0, w, h,
+                                      g_movieFrame.data(), &bi, DIB_RGB_COLORS, SRCCOPY);
+            buffer.ready = lines > 0;
+            if (buffer.ready) ++buffer.frames;
+            else ++buffer.failures;
+        }
+        buffer.present(dc);
+    } else {
+        g_log("gdi: could not allocate movie buffer %dx%d", cw, ch);
+    }
     ReleaseDC(g_hwnd, dc);
 }
 
