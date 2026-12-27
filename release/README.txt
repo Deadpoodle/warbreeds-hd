@@ -202,6 +202,10 @@ Skirmish objectives
     defeated").
 
 Fixes
+  - Multiplayer: the host only checked its own WarBreeds HD version, so a
+    player with another version, or without it, went unnoticed and the game
+    went out of sync. Every player is checked now.
+  - A crash in the computer players' attack planning, in long fights.
   - French and German voices: the Plasma Cannon said "Turret complete",
     and the Collector and Healer named other buildings (the original
     localized voice files have no lines for those two). The Plasma Cannon

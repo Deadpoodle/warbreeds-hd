@@ -755,8 +755,10 @@ void __cdecl OnFrameTick() {
     if (fullRedraw && InMission()) ((void(__thiscall*)(uintptr_t, int, int))0x42f210)(0x55dd60, 1, 0);
     // [Debug] NoFog=1: switch the local player's fog of war off (screenshots only;
     // not in the map editor, which keeps it off itself and saves the map's own).
+    // Never in multiplayer: units react to what their owner can see, so fog off for
+    // the local player on one machine alone puts the match out of sync.
     static int noFog = IniInt("Debug", "NoFog", 0);
-    if (noFog && InMission() && !editor::Active())
+    if (noFog && InMission() && !editor::Active() && *(uintptr_t*)0x579260 != 0x578d40)
         if (char* me = *(char**)0x579288) *(short*)(me + 0x484c) = 0;
     if (g_autopilot)
         autopilot::Tick(SceneName(BaseScene()), game::at<short>(game::ScreenRight), game::at<short>(game::ScreenBottom));
