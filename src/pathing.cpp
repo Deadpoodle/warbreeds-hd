@@ -1,3 +1,4 @@
+#include "mpbots.h"
 #include "pathing.h"
 
 #include <windows.h>
@@ -127,7 +128,7 @@ void LogTables() {
 // FNV-1a over every thing in table order (ids, types, owners by player index,
 // positions, hp, activity, steps, waypoints), the turn and the random state.
 // Compared across runs (single player) and machines (multiplayer).
-uint32_t StateHash(int turn) {
+uint32_t StateHashImpl(int turn) {
     uint32_t h = 2166136261u;
     auto mix = [&h](uint32_t v) {
         for (int i = 0; i < 4; ++i) h = (h ^ ((v >> (i * 8)) & 0xff)) * 16777619u;
@@ -2668,7 +2669,9 @@ constexpr uintptr_t kVSetStance = 0xa0, kVLocalSlot = 0xd0;  // Cmd virtuals
 constexpr uintptr_t kStanceExecCall = 0x45bcb7, kStanceExec = 0x462e20;  // in CommandList::Execute (MP)
 constexpr uintptr_t kSlots = 4, kSlotSize = 0x28, kSlotUsed = 0;  // cmd+4: tPlayerSlot[8]
 // Version 2 (0.21.0): Delete destroys an own building, a command older copies don't know.
-constexpr int kHelloVersion = 2, kHelloTimeout = 250, kHelloId = 0xffff;
+// Version 3: computer players in multiplayer (mpbots.cpp), and its desync check.
+// Version 4: the host picks their clans, colours and teams.
+constexpr int kHelloVersion = 4, kHelloTimeout = 250, kHelloId = 0xffff;
 
 struct MpState {
     bool active = false;    // a multiplayer mission waiting for hellos
@@ -2715,6 +2718,7 @@ void SendHello() {
 }
 
 void __stdcall HookStanceExec(int id, int stance) {
+    if (mpbots::OnStance(id, stance)) return;
     if ((stance & 0xff00) == kDestroyStance && g_mp.allHd) {
         DestroyNow(id & 0xffff);
         return;
@@ -2761,6 +2765,7 @@ void MultiplayerTurn() {
         else g_mp.active = false;
     } else if (!same || g_turn > kHelloTimeout) {
         g_mp.active = false;
+        mpbots::OnVersionMismatch();
         g_log("pathing: mode original (%s)", !same ? "a player has another WarBreeds HD version" :
                                                     "a player has no WarBreeds HD");
     }
@@ -2826,11 +2831,12 @@ void __fastcall HookDeferred(void* cmd, void*) {
     }
     g_lastTurn = turn;
     if (g_dbg.hash && (turn - g_missionTurn0) % 50 == 0)
-        g_log("pathing: hash t=%d %08x", turn - g_missionTurn0, StateHash(turn - g_missionTurn0));
+        g_log("pathing: hash t=%d %08x", turn - g_missionTurn0, StateHashImpl(turn - g_missionTurn0));
     g_turn = turn - g_missionTurn0;
     nav::SetClock(g_turn);
     g_budget = kTurnBudget;
     MultiplayerTurn();
+    mpbots::OnTurn(g_turn, g_mp.allHd);
     {  // the turn just past: its pathing time, and its work if it is the slowest so far
         Perf& q = g_perf;
         q.fills += nav::TakeFills();
@@ -3040,6 +3046,10 @@ bool DestroyBuilding(int id) {
     void* cmd = Cmd();
     ((void(__thiscall*)(void*, int, int))(*(void***)cmd)[kVSetStance / 4])(cmd, id, kDestroyStance);
     return true;
+}
+uint32_t StateHash(int turn) { return pathing::StateHashImpl(turn); }
+void ExecuteMove(void* cmd, void* ids, void* pts, int tolerance) {
+    HookExecuteMove(cmd, nullptr, (IdList*)ids, (PtList*)pts, tolerance);
 }
 bool TestDone() { return g_testDone; }
 

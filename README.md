@@ -185,9 +185,12 @@ All the announcements are in one file, `GLOBSFX.MHK`. The sound effects file, `S
 **Multiplayer**
 - The main menu's Multiplayer works again: the game's own LAN and Internet play over TCP/IP, for up to four players. On the GOG release it only showed an error. GOG's DirectPlay workaround couldn't load DirectPlay, and earlier versions of WarBreeds HD also left Windows COM set up in a way the game's network start-up rejected. Both are fixed.
 - Every player needs WarBreeds HD (all on the same version) and Windows' DirectPlay feature.
+- **Computer players:** the host sets AI Players in the lobby's options, as in a skirmish. Each computer player gets a row, where the host picks its team, colour and clan (left-click: the next one; right-click: back to automatic). By default they share a team of their own, against the humans. Everyone needs the same WarBreeds HD version: with computer players, a mixed game goes out of sync, and a message says so.
+- **Out-of-sync check:** the players' games are compared every 100 turns. If they part, a message says so and each PC writes `WarBreedsHD-desync-slot<N>.txt` in the game folder: please send every player's file.
 - One player picks Internet TCP/IP, then Create. The others pick Join and type the host's IP address. The host may need to allow WARBREED.EXE through Windows Firewall. IPX, the other 1998 option, doesn't exist on modern Windows.
 - **Internet play without a VPN:** every player must be reachable on TCP/UDP 47624 (the host) and 2300-2400. WarBreeds HD asks each router to forward those ports (UPnP), and corrects the private addresses players behind a router send. Players behind their provider's own NAT (CGNAT) can still join but not be reached for hosting; a virtual LAN (ZeroTier, Tailscale, Hamachi) always works. `WarBreedsHD.log` says what UPnP did. Without UPnP, forwarding **UDP 47624** to the host's PC is enough (confirmed by players). Ports 6073 and 41624, seen in some guides, aren't used.
 - **One DirectPlay:** GOG's and Steam's `dplayx.dll` in the game folder is a stub. The game's own import and DirectPlay's TCP/IP provider used to bind to it alongside Windows' real DirectPlay. Both now use Windows' DirectPlay. A crash in multiplayer writes `crash:` lines to the log and `WarBreedsHD-crash.dmp`.
+- To try it with two copies on one PC, set `TwoCopies=1` under `[Compat]` in `WarBreedsHD.ini`.
 - Tested with two copies on one PC; games between PCs over the internet are being tested. Reports are welcome.
 
 **Controls** (the full list is in [docs/controls.md](docs/controls.md))

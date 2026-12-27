@@ -24,6 +24,7 @@ void (*g_log)(const char*, ...);
 std::string g_dir;
 std::string g_current = "en";
 std::string g_open = "en";  // the voices the open GLOBSFX.MHK holds
+bool g_openMerged = false;  // ... with the added lines in it
 std::vector<std::string> g_available;
 std::map<std::string, bool> g_valid;  // code|size:date -> its file checked and good
 
@@ -60,11 +61,12 @@ constexpr uintptr_t kSceneCmd = 0x5792d0, kSceneCmdId = 0x5792d4;
 // 0x106 (Collector) says "Cannon complete", which no building is called; 0x10c
 // (Healer) says "Plasma Cannon complete"; 0x110 (Plasma Cannon) is a copy of
 // 0x107's "Turret complete". They have no Collector or Healer line. With those
-// voices the Plasma Cannon plays 0x10c, and the Collector and the Healer nothing.
+// voices the Plasma Cannon plays 0x10c, and the Collector and the Healer nothing,
+// unless their lines were added (BuildMerged below), which puts all three right.
 constexpr uintptr_t kCompleteSoundCall = 0x40df51, kPlaySound = 0x464070;
 
 void __cdecl HookCompleteSound(int id, int volume, int rate, int a, int b) {
-    if (g_open == "fr" || g_open == "de") {
+    if (!g_openMerged && (g_open == "fr" || g_open == "de")) {
         int sound = id & 0xffff;
         if (sound == 0x106 || sound == 0x10c) return;
         if (sound == 0x110) id = (id & ~0xffff) | 0x10c;
@@ -154,13 +156,211 @@ bool Good(const std::string& code) {
     return g_valid[key] = ok;
 }
 
+// --- added lines ------------------------------------------------------------------
+// Voices/<code>/collector_complete.wav and healer_complete.wav: the two lines the
+// French and German releases lack. When both are there, a complete archive is made
+// from the player's own GLOBSFX.MHK (never changed) and opened in its place:
+//   0x106 = the Collector's line, 0x10c = the Healer's,
+//   0x110 = what 0x10c held, "Plasma Cannon complete".
+// It is the original file with the two sounds and a new directory after it.
+//
+// A tWAV resource: "MHWK", u32 size - 8, "WAVE", then chunks (tag, u32 size); the
+// last is "Data": u16 rate, u32 frames, u8 bits, u8 channels, u16 encoding (0 raw,
+// 1 IMA ADPCM), u16 loops, u32 loop start, u32 loop end, samples. All big-endian.
+// The player (0x4cafe5) takes Data's size less 0x1c as the samples' length, 8 less
+// than there are, so 8 bytes of silence follow them. IMA (0x4cf79e): state 0,0 at the
+// start; a stereo byte is left (high nibble), right; a mono one two samples, high first.
+constexpr int kCollectorLine = 0x106, kHealerLine = 0x10c, kPlasmaLine = 0x110;
+
+bool ReadAll(const std::string& path, std::vector<uint8_t>& d) {
+    d.clear();
+    FILE* f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    uint8_t buf[65536];
+    size_t n;
+    while ((n = fread(buf, 1, sizeof buf, f)) > 0) d.insert(d.end(), buf, buf + n);
+    fclose(f);
+    return true;
+}
+void Put16(std::vector<uint8_t>& d, uint32_t v) { d.push_back(v >> 8), d.push_back(v); }
+void Put32(std::vector<uint8_t>& d, uint32_t v) { Put16(d, v >> 16), Put16(d, v & 0xffff); }
+void Set16(uint8_t* p, uint32_t v) { p[0] = v >> 8, p[1] = v; }
+void Set32(uint8_t* p, uint32_t v) { Set16(p, v >> 16), Set16(p + 2, v & 0xffff); }
+
+const int16_t kImaStep[89] = {
+    7,     8,     9,     10,    11,    12,    13,    14,    16,    17,    19,    21,    23,    25,    28,
+    31,    34,    37,    41,    45,    50,    55,    60,    66,    73,    80,    88,    97,    107,   118,
+    130,   143,   157,   173,   190,   209,   230,   253,   279,   307,   337,   371,   408,   449,   494,
+    544,   598,   658,   724,   796,   876,   963,   1060,  1166,  1282,  1411,  1552,  1707,  1878,  2066,
+    2272,  2499,  2749,  3024,  3327,  3660,  4026,  4428,  4871,  5358,  5894,  6484,  7132,  7845,  8630,
+    9493,  10442, 11487, 12635, 13899, 15289, 16818, 18500, 20350, 22385, 24623, 27086, 29794, 32767};
+const int kImaIndex[8] = {-1, -1, -1, -1, 2, 4, 6, 8};
+
+struct Ima {
+    int value = 0, index = 0;
+    int Encode(int sample) {
+        int step = kImaStep[index], diff = sample - value, code = 0;
+        if (diff < 0) code = 8, diff = -diff;
+        int moved = step >> 3;
+        if (diff >= step) code |= 4, diff -= step, moved += step;
+        if (diff >= step >> 1) code |= 2, diff -= step >> 1, moved += step >> 1;
+        if (diff >= step >> 2) code |= 1, moved += step >> 2;
+        value += code & 8 ? -moved : moved;
+        value = value > 32767 ? 32767 : value < -32768 ? -32768 : value;
+        index += kImaIndex[code & 7];
+        index = index < 0 ? 0 : index > 88 ? 88 : index;
+        return code;
+    }
+};
+
+// A 16-bit PCM .wav (mono or stereo) as a tWAV resource; empty if it isn't one.
+std::vector<uint8_t> SoundResource(const std::string& path) {
+    std::vector<uint8_t> w, out;
+    if (!ReadAll(path, w) || w.size() < 44 || memcmp(&w[0], "RIFF", 4) || memcmp(&w[8], "WAVE", 4)) return out;
+    auto le16 = [&](size_t i) { return (uint32_t)(w[i] | w[i + 1] << 8); };
+    auto le32 = [&](size_t i) { return le16(i) | le16(i + 2) << 16; };
+    uint32_t format = 0, channels = 0, rate = 0, bits = 0;
+    size_t data = 0, size = 0;
+    for (size_t i = 12; i + 8 <= w.size();) {
+        size_t n = le32(i + 4);
+        if (n > w.size() - i - 8) n = w.size() - i - 8;  // a cut-off last chunk
+        if (!memcmp(&w[i], "fmt ", 4) && n >= 16) {
+            format = le16(i + 8), channels = le16(i + 10), rate = le32(i + 12), bits = le16(i + 22);
+            if (format == 0xfffe && n >= 26) format = le16(i + 32);  // "extensible"
+        }
+        if (!memcmp(&w[i], "data", 4)) { data = i + 8, size = n; break; }
+        i += 8 + n + (n & 1);
+    }
+    if (!data || format != 1 || bits != 16 || channels < 1 || channels > 2 || rate < 4000 || rate > 48000) return out;
+    size_t frames = size / (2 * channels);
+    if (!frames || frames > rate * 30) return out;
+    std::vector<uint8_t> coded;
+    Ima a, b;
+    auto sample = [&](size_t k) { return k < frames * channels ? (int)(int16_t)le16(data + 2 * k) : 0; };
+    if (channels == 2)
+        for (size_t k = 0; k < frames; ++k) {
+            int left = a.Encode(sample(2 * k)), right = b.Encode(sample(2 * k + 1));
+            coded.push_back(left << 4 | right);
+        }
+    else
+        for (size_t k = 0; k < frames; k += 2) {
+            int first = a.Encode(sample(k)), second = a.Encode(sample(k + 1));
+            coded.push_back(first << 4 | second);
+        }
+    coded.insert(coded.end(), 8, 0);
+    auto tag = [&](const char* t) { out.insert(out.end(), t, t + 4); };
+    tag("MHWK"), Put32(out, 4 + 8 + 20 + coded.size()), tag("WAVE");
+    tag("Data"), Put32(out, 20 + coded.size());
+    Put16(out, rate), Put32(out, frames), out.push_back(16), out.push_back(channels), Put16(out, 1);
+    Put16(out, 0), Put32(out, 0), Put32(out, 0);
+    out.insert(out.end(), coded.begin(), coded.end());
+    return out;
+}
+
+// The archive `d` with the lines added; false (d unusable) if it isn't laid out as expected.
+bool AddLines(std::vector<uint8_t>& d, const std::vector<uint8_t>& collector, const std::vector<uint8_t>& healer) {
+    uint32_t at = BE32(&d[20]), files = BE16(&d[24]), filesSize = BE16(&d[26]);
+    if (at + files + filesSize > d.size() || files < 4 || filesSize < 4) return false;
+    std::vector<uint8_t> dir(d.begin() + at, d.begin() + at + files + filesSize);
+    uint32_t count = BE32(&dir[files]);
+    if (4 + 10 * count > filesSize || filesSize + 20 > 0xffff) return false;
+    dir.resize(files + 4 + 10 * count);
+    uint8_t *collectorId = nullptr, *healerId = nullptr, *plasmaId = nullptr;  // the entries' file numbers (from 1)
+    for (int t = 0, types = BE16(&dir[2]); t < types && 12u + 8 * t <= files; ++t) {
+        if (memcmp(&dir[4 + 8 * t], "tWAV", 4) != 0) continue;
+        size_t table = BE16(&dir[8 + 8 * t]);
+        if (table + 2 > files) return false;
+        for (int k = 0, n = BE16(&dir[table]); k < n && table + 6 + 4 * k <= files; ++k) {
+            uint8_t* e = &dir[table + 2 + 4 * k];
+            int id = BE16(e);
+            if (id == kCollectorLine) collectorId = e + 2;
+            if (id == kHealerLine) healerId = e + 2;
+            if (id == kPlasmaLine) plasmaId = e + 2;
+        }
+    }
+    if (!collectorId || !healerId || !plasmaId) return false;
+    uint32_t like = BE16(collectorId);
+    if (like < 1 || like > count) return false;
+    uint8_t flags = dir[files + 4 + 10 * (like - 1) + 7] & 0xf8;  // (the low bits are the size's top ones)
+    uint8_t rest[2] = {dir[files + 4 + 10 * (like - 1) + 8], dir[files + 4 + 10 * (like - 1) + 9]};
+    memcpy(plasmaId, healerId, 2);
+    Set16(collectorId, count + 1);
+    Set16(healerId, count + 2);
+    for (const std::vector<uint8_t>* sound : {&collector, &healer}) {
+        d.resize((d.size() + 3) & ~(size_t)3);
+        Put32(dir, d.size());
+        Put16(dir, sound->size() & 0xffff);
+        dir.push_back(sound->size() >> 16 & 0xff);
+        dir.push_back(flags);
+        dir.push_back(rest[0]), dir.push_back(rest[1]);
+        d.insert(d.end(), sound->begin(), sound->end());
+    }
+    Set32(&dir[files], count + 2);
+    d.resize((d.size() + 3) & ~(size_t)3);
+    at = d.size();
+    d.insert(d.end(), dir.begin(), dir.end());
+    Set32(&d[4], d.size() - 8);
+    Set32(&d[16], d.size());  // checked against the file's length when opened (0x4e6d03)
+    Set32(&d[20], at);
+    Set16(&d[26], dir.size() - files);
+    return true;
+}
+
+// The complete archive's path, made if need be; "" without the added lines.
+std::string BuildMerged(const std::string& code) {
+    std::string dir = g_dir + "Voices\\" + code + "\\";
+    std::string c = dir + "collector_complete.wav", h = dir + "healer_complete.wav";
+    if (Stamp(c).empty() || Stamp(h).empty()) return "";
+    static std::map<std::string, std::string> made;  // the files' versions -> the result, for alt-tab
+    std::string key = code + "|" + Stamp(FileOf(code)) + "|" + Stamp(c) + "|" + Stamp(h);
+    auto it = made.find(key);
+    if (it != made.end()) return it->second;
+    std::string& result = made[key];
+    std::vector<uint8_t> collector = SoundResource(c), healer = SoundResource(h), d, there;
+    if (collector.empty() || healer.empty()) {
+        g_log("voices: %s is not a 16-bit PCM .wav, mono or stereo; the added lines are ignored",
+              collector.empty() ? c.c_str() : h.c_str());
+        return "";
+    }
+    if (!ReadAll(FileOf(code), d) || !AddLines(d, collector, healer)) {
+        g_log("voices: the lines could not be added to %s", FileOf(code).c_str());
+        return "";
+    }
+    char temp[MAX_PATH] = "";
+    GetTempPathA(sizeof temp, temp);
+    for (const std::string& path : {dir + "GLOBSFX-complete.MHK", std::string(temp) + "WarBreedsHD-voices-" + code + ".MHK"}) {
+        bool same = ReadAll(path, there) && there == d;  // kept from last time (another copy of the game may have it open)
+        if (!same) {
+            FILE* f = fopen(path.c_str(), "wb");
+            if (!f) continue;
+            size_t n = fwrite(d.data(), 1, d.size(), f);
+            if (fclose(f) != 0 || n != d.size()) continue;
+        }
+        g_log("voices: Collector and Healer lines added (%s)%s", path.c_str(), same ? "" : ": written");
+        return result = path;
+    }
+    g_log("voices: the archive with the added lines could not be written; without them");
+    return "";
+}
+
 HANDLE WINAPI h_CreateFileA(LPCSTR name, DWORD access, DWORD share, LPSECURITY_ATTRIBUTES sa, DWORD disposition,
                             DWORD flags, HANDLE templ) {
     const char* base = name ? strrchr(name, '\\') : nullptr;
     base = base ? base + 1 : name;
-    if (base && _stricmp(base, "GLOBSFX.MHK") == 0) g_open = "en";
+    if (base && _stricmp(base, "GLOBSFX.MHK") == 0) g_open = "en", g_openMerged = false;
     if (name && g_current != "en") {
         if (_stricmp(base, "GLOBSFX.MHK") == 0) {
+            std::string merged = BuildMerged(g_current);
+            if (!merged.empty()) {
+                HANDLE h = o_CreateFileA(merged.c_str(), access, share, sa, disposition, flags, templ);
+                if (h != INVALID_HANDLE_VALUE) {
+                    g_log("voices: %s -> %s", name, merged.c_str());
+                    g_open = g_current;
+                    g_openMerged = true;
+                    return h;
+                }
+                g_log("voices: %s could not be opened (%lu)", merged.c_str(), GetLastError());
+            }
             std::string own = FileOf(g_current);
             HANDLE h = o_CreateFileA(own.c_str(), access, share, sa, disposition, flags, templ);
             if (h != INVALID_HANDLE_VALUE) {

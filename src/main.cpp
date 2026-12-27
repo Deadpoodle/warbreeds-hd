@@ -35,6 +35,7 @@
 #include "campaign.h"
 #include "lang.h"
 #include "voices.h"
+#include "mpbots.h"
 #include "net.h"
 
 #include "version.h"
@@ -80,6 +81,12 @@ HRESULT WINAPI h_CoInitialize(LPVOID reserved) {
             hr == S_OK ? "" : " (the game expects S_OK: something left COM initialised on this thread)");
     }
     return hr;
+}
+
+decltype(&FindWindowA) o_FindWindowA;
+HWND WINAPI h_FindWindowA(LPCSTR cls, LPCSTR name) {
+    if (__builtin_return_address(0) == (void*)0x4744a3) return nullptr;
+    return o_FindWindowA(cls, name);
 }
 
 // [Debug] CommsLog=1: the multiplayer engine's own debug text (0x4c60f0,
@@ -1074,6 +1081,7 @@ void Init(HMODULE self) {
         ApplyPathingOption();
     }
     editor::Install({Log, g_dir, IniInt("Debug", "Autopilot", 0) != 0});  // after controls: its mouse hooks chain
+    mpbots::Install(Log, g_dir.c_str());  // after pathing: it hooks the moves
     skirmish::Install(Log);
     teams::Install(Log);
     skirmish_save::Install(Log);
@@ -1165,6 +1173,12 @@ void Init(HMODULE self) {
     // Multiplayer start-up: DirectPlay through COM again (see h_CoInitialize).
     render::HookImport(0x595b34, &h_CoInitialize, &o_CoInitialize);
     render::HookImport(0x595b30, &h_CoCreateInstance, &o_CoCreateInstance);
+    // [Compat] TwoCopies=1: the game quits when it finds another WarBreeds window
+    // (0x47449d); two copies on one PC (to try multiplayer) need that answered "none".
+    if (IniInt("Compat", "TwoCopies", 0) && !IniInt("Debug", "Headless", 0)) {
+        render::HookImport(0x5959c4, &h_FindWindowA, &o_FindWindowA);
+        Log("two copies on one PC allowed");
+    }
     net::Install(Log, IniInt("Debug", "NetLog", 0) != 0, IniInt("Network", "NatFix", 1) != 0,
                  IniInt("Network", "UPnP", 1) != 0);
     render::HookImport(0x5957b0, &h_ExitProcess, &o_ExitProcess);  // router mappings removed at exit

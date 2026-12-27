@@ -41,8 +41,18 @@ DWORD WINAPI h_MciSendCommandA(UINT, UINT, DWORD_PTR, DWORD_PTR) { return 256 + 
 // A test run must never show a window on the player's screen: the game's
 // message boxes (e.g. the comms start-up's) are logged and answered OK.
 void (*g_log)(const char*, ...);
+}  // namespace
+#ifdef BOTTEST
+}  // namespace headless
+void BotTestRun(void (*log)(const char*, ...));  // tests/mpbots/bottest.cpp
+namespace headless {
+#endif
+namespace {
 int WINAPI h_MessageBoxA(HWND, LPCSTR text, LPCSTR caption, UINT) {
     g_log("headless: MessageBox \"%s\": %s", caption ? caption : "", text ? text : "");
+#ifdef BOTTEST
+    BotTestRun(g_log);
+#endif
     return IDOK;
 }
 

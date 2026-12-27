@@ -1,4 +1,5 @@
 #pragma once
+#include <stdint.h>
 // Pathfinding: Improved / Original (see re/pathfinding.md for the stock planner
 // and its faults). Original runs the stock code untouched. Improved replaces how
 // ground units find their way: whole-map A* over a 32 px tile grid that knows
@@ -26,6 +27,11 @@ bool Improved();
 // Destroy an own building or unit (Delete): at once in single player, as a command in
 // multiplayer; false when a player's copy wouldn't know the command.
 bool DestroyBuilding(int id);
+// A hash of the whole simulation (things, positions, random state), for the desync check.
+uint32_t StateHash(int turn);
+// ExecuteMove 0x461b00 with the group spread, at once (the computer players' own moves).
+void ExecuteMove(void* cmd, void* ids, void* pts, int tolerance);
+constexpr int kThingHp = 0x24, kThingActivity = 0xc0;
 // Autopilot mode 26: the test scenario has finished (and logged its PASS/FAIL lines).
 bool TestDone();
 

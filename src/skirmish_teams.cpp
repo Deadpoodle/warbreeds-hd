@@ -37,6 +37,8 @@
 //   - Result screen: the players' discs show their own colours (PatchRewardColours).
 #include "skirmish_teams.h"
 
+#include "mpbots.h"
+
 #include <windows.h>
 #include <stdint.h>
 #include <string.h>
@@ -202,7 +204,10 @@ void __fastcall HookColours(void* scene) {
 
 void __fastcall HookRowDraw(void* scene, void*, int row, char* slot) {
     ((void(__thiscall*)(void*, int, char*))kRowDraw)(scene, row, slot);
-    if (!Skirmish(scene)) return;
+    if (!Skirmish(scene)) {
+        mpbots::OnLobbyRow(scene, row);
+        return;
+    }
     row &= 0xff;
     if (row <= g_lastRow) {  // a new pass: preview the colours everyone will start with
         ((void(__fastcall*)(void*))kColours)(scene);
@@ -248,6 +253,7 @@ void CycleColour(int w) {
 }
 
 short __thiscall HookLDown(void* scene, int x, int y) {
+    if (!Skirmish(scene) && mpbots::OnLobbyClick(scene, x, y, false)) return 1;
     if (Skirmish(scene) && MapLoaded(scene)) {
         int rows[8], n = VisibleSlots(scene, rows);
         for (int i = 0; i < n; ++i) {
@@ -270,6 +276,7 @@ short __thiscall HookLDown(void* scene, int x, int y) {
 }
 
 short __thiscall HookRDown(void* scene, int x, int y) {
+    if (!Skirmish(scene) && mpbots::OnLobbyClick(scene, x, y, true)) return 1;
     if (Skirmish(scene) && MapLoaded(scene)) {
         int rows[8], n = VisibleSlots(scene, rows);
         for (int i = 0; i < n; ++i) {
