@@ -130,6 +130,7 @@ def main():
 
     for f in ("README.txt", "LICENSE.txt"):
         text = open(os.path.join(ROOT, "release", f), encoding="utf-8").read().replace("\r\n", "\n")
+        text = text.replace("{VERSION}", version)
         open(os.path.join(out, f), "w", encoding="utf-8", newline="").write(text.replace("\n", "\r\n"))
 
     # The controls reference: docs/controls.md (what GitHub shows) as a page that opens offline.

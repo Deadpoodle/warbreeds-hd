@@ -1,4 +1,4 @@
-WarBreeds HD 0.15.2
+WarBreeds HD {VERSION}
 ===================
 
 An unofficial patch for WarBreeds (Red Orb Entertainment, 1998) that makes it
@@ -41,7 +41,7 @@ INSTALL (WINDOWS)
 2. Copy wsock32.dll and the Fonts, Menus and Lang folders into that folder,
    next to WARBREED.EXE. (If Windows asks for permission, allow it.)
 
-3. Start the game as usual. The main menu shows "WarBreeds HD v0.15.2" at the
+3. Start the game as usual. The main menu shows "WarBreeds HD v{VERSION}" at the
    bottom right and has a new Settings item.
 
 On first launch the patch creates WarBreedsHD.ini (all settings, with
@@ -411,6 +411,10 @@ OTHER VERSIONS AND SYSTEMS
                   launch options to
                       WINEDLLOVERRIDES="wsock32=n,b" %command%
                   or with plain Wine, run the game with that variable set.
+
+  Mac (Apple Silicon): this zip isn't needed. You build a small launcher that
+                  runs the game through Wine; the steps are at
+                  https://github.com/Deadpoodle/warbreeds-hd#on-an-apple-silicon-mac
 
 
 TROUBLESHOOTING

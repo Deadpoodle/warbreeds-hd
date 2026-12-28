@@ -15,7 +15,7 @@ An unofficial patch that makes **WarBreeds** (Red Orb Entertainment, 1998) run w
 - the game in French and German, or any language someone adds;
 - the game's own multiplayer, working again.
 
-**[Apple Silicon Macs](docs/macos.md)** can build an arm64 launcher that runs the Windows game and HD patch through Wine. The launcher imports a private copy from Steam or GOG.
+**New: it runs on [Apple Silicon Macs](#on-an-apple-silicon-mac) too**, through Wine and a small launcher that you build yourself.
 
 It needs your own copy of the game, and has been tested with the GOG.com and Steam releases (they have the same game files).
 
@@ -161,6 +161,7 @@ The French and German files have no "Collector complete" or "Healer complete". W
 - The interface is sized so every panel fits the window, even the tallest (the Gene Lab+'s Select Components with all 15 components), and panels stay put at every zoom.
 - Widescreen menu screens. A setting brings back the original 4:3 art for anyone who'd rather not see AI-extended artwork.
 - F2 shows a frame-rate counter.
+- `Renderer=gdi` under `[Render]` in `WarBreedsHD.ini` picks a software renderer instead of Direct3D 11, without the widescreen menu art and GPU effects.
 
 **Cutscenes**
 - The movies play again. The game needed QuickTime 2 for Windows; the patch replaces it with its own Cinepak/IMA4 player.
@@ -250,6 +251,29 @@ The French and German files have no "Collector complete" or "Healer complete". W
 
 To uninstall, delete those files plus `WarBreedsHD.ini`, `WarBreedsHD-progress.ini` and `WarBreedsHD.log`, and any `*.wbs.hd` files in `DATA\Saves` (skirmish saves then load as the original game would load them). The zip's README.txt has the details, including notes for Linux, which hasn't been tested yet.
 
+### On an Apple Silicon Mac
+
+There is no ready-made Mac download: you build the launcher on your own Mac, which takes a few minutes. It copies your Steam or GOG game into its own folder and runs it with Wine. Your original game folder isn't changed.
+
+You need macOS 13 or later, the Xcode command line tools, [Homebrew](https://brew.sh), Rosetta and [Wine Stable for macOS](https://github.com/Gcenx/macOS_Wine_builds/releases) in Applications.
+
+1. Get the project and build the launcher:
+
+   ```bash
+   brew install mingw-w64
+   git clone https://github.com/Deadpoodle/warbreeds-hd.git
+   cd warbreeds-hd
+   ./script/build_and_run.sh --build
+   ```
+2. Open `dist/WarBreeds HD.app`. It looks for your game and imports it, or lets you choose the Windows folder that contains `WARBREED.EXE`.
+3. Select **Play**.
+
+Keep the app in the `dist` folder: **Check for updates** in the launcher builds each new release from there.
+
+On a Mac the game uses the software renderer, so the widescreen menu art and the GPU movie scaling aren't available. Multiplayer hasn't been tested there. [docs/macos.md](docs/macos.md) has the details: downloading the game through Steam on a Mac, languages, where your saves are, and what to check if something goes wrong.
+
+Thanks to hendkai, who wrote the Mac launcher and the music fix.
+
 ## Building from source
 
 The patch is a 32-bit DLL, built with MinGW-w64.
@@ -286,6 +310,8 @@ The game imports `WSOCK32.dll`, so a proxy `wsock32.dll` in the game folder is l
 | `src/` | The patch: renderer (`render/`), zoom, interface layers, menu and Settings page, controls, the improved pathfinding (`pathing.cpp`, `pathing_nav.cpp`), fonts, cutscene player (`movie/`), map editor (`editor/`), skirmish teams and AI settings, campaign progress, the multiplayer fix |
 | `tools/` | The headless test harness (`autotest.sh`, `mptest.sh`, `smoke.ps1` and the `*_check.py` checkers), the Ghidra scripts (`ghidra/`), the disassembly helper (`wbre.py`), Mohawk `.MHK` image extraction (`mhkimg.py`), the map file reader (`wbm.py`), the menu-art pipeline, packaging |
 | `re/` | Reverse-engineering reports, indexed by [re/subsystems.md](re/subsystems.md), and the name and type databases (`names.tsv`, `types.tsv`) |
+| `macos/`, `script/` | The Apple Silicon launcher, its music helper, and the scripts that build and update it |
+| `tests/` | Tests for the Mac launcher, the computer players and the map editor's painting. GitHub builds and tests the launcher when its files change |
 | `docs/` | The [reverse-engineering guide and log](docs/reverse-engineering.md), the controls reference, the [nice-to-have list](docs/nice-to-have.md) and screenshots |
 
 The patch includes a debug autopilot and a headless mode, so most testing ran hidden, with scripted input and screenshots, while the game was played normally on the same PC.
