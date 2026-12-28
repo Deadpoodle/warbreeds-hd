@@ -5,7 +5,12 @@ and starts it with Wine in a dedicated prefix. The Windows executable and
 the patch DLL both remain 32-bit x86. You need Rosetta for the x86-64 Wine
 build tested here and a Wine build with WoW64 support.
 
-## Build and play
+## Install
+
+Most players want the ready-made download: follow the
+[install steps in the README](../README.md#on-an-apple-silicon-mac).
+
+## Build it yourself
 
 Use macOS 13 or later, the Xcode command line tools with Swift, and Homebrew.
 On an Apple Silicon Mac, run these commands from the repository root.
@@ -19,8 +24,11 @@ Install [Wine Stable for macOS](https://github.com/Gcenx/macOS_Wine_builds/relea
 in Applications, or put `Wine Stable.app` in `dist/Runtime/` next to the launcher.
 Wine 11.0 was tested on an M4. The build downloads no game or runtime files.
 Keep the Runtime folder beside the launcher if using the local setup.
+Then open `dist/WarBreeds HD.app`.
 
-Open `dist/WarBreeds HD.app`. On first launch the app automatically finds and
+## First launch
+
+On first launch the app automatically finds and
 imports the first valid installation. It checks Steam console depots, configured
 Steam libraries, folders next to the app, local Games folders and common GOG,
 Wine and CrossOver locations. To check the detected path without importing,
@@ -28,7 +36,8 @@ use the `--discover` command below. If the search finds nothing, choose **Find g
 to scan again or **Choose folder** to select the Windows folder containing
 `WARBREED.EXE` and `DATA/TERRAIN.MHK`.
 Select **Play**. The first launch can take a little longer while Wine sets up.
-The app is locally signed for development.
+The app is signed locally, not with an Apple developer account, so macOS asks before
+opening a downloaded copy. See the [install steps](../README.md#on-an-apple-silicon-mac).
 
 A test run occasionally stalled before the first video on Wine 11.0. If that
 happens, check `Game/WarBreedsHD.log` and `Wine.log` in the application support
@@ -44,8 +53,11 @@ The launcher preserves other INI settings. Quit the game before changing languag
 
 **Check for updates** looks for a newer published release of
 [Deadpoodle/warbreeds-hd](https://github.com/Deadpoodle/warbreeds-hd/releases).
-Unreleased work on `main` is never offered. The release notes are linked before you
-confirm. Keep the app in `dist` in a clean Git checkout of `main` with the build tools
+Unreleased work on `main` is never offered. The downloaded app opens the release page:
+quit it and replace it with the new download.
+
+An app you built yourself can also build and install the release. The release notes are
+linked before you confirm. Keep the app in `dist` in a clean Git checkout of `main` with the build tools
 installed. The updater only accepts a fast-forward to the commit the release points to.
 The updater runs that release's build scripts in a temporary worktree
 on your Mac and verifies the resulting app's ad hoc signature.
@@ -130,7 +142,7 @@ launcher="dist/WarBreeds HD.app/Contents/MacOS/WarBreedsHD"
 mkdir -p build
 clang++ -std=c++17 -arch arm64 -O2 tests/macos/software.cpp -o build/software-test
 build/software-test
-xcrun swiftc -parse-as-library macos/Installation.swift tests/macos/discovery.swift -o build/discovery-tests
+xcrun swiftc -parse-as-library macos/Installation.swift macos/Updater.swift tests/macos/discovery.swift -o build/discovery-tests
 build/discovery-tests
 ./tests/macos/update.sh
 ./tests/macos/launcher.sh

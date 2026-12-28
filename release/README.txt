@@ -412,8 +412,8 @@ OTHER VERSIONS AND SYSTEMS
                       WINEDLLOVERRIDES="wsock32=n,b" %command%
                   or with plain Wine, run the game with that variable set.
 
-  Mac (Apple Silicon): this zip isn't needed. You build a small launcher that
-                  runs the game through Wine; the steps are at
+  Mac (Apple Silicon): use the download ending in -mac instead of this one.
+                  The steps are at
                   https://github.com/Deadpoodle/warbreeds-hd#on-an-apple-silicon-mac
 
 

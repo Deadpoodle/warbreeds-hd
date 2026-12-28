@@ -15,7 +15,7 @@ An unofficial patch that makes **WarBreeds** (Red Orb Entertainment, 1998) run w
 - the game in French and German, or any language someone adds;
 - the game's own multiplayer, working again.
 
-**New: it runs on [Apple Silicon Macs](#on-an-apple-silicon-mac) too**, through Wine and a small launcher that you build yourself.
+**New: it runs on [Apple Silicon Macs](#on-an-apple-silicon-mac) too**, with its own launcher.
 
 It needs your own copy of the game, and has been tested with the GOG.com and Steam releases (they have the same game files).
 
@@ -245,7 +245,7 @@ The French and German files have no "Collector complete" or "Healer complete". W
 
 ## Install
 
-1. Download the zip from [Releases](https://github.com/Deadpoodle/warbreeds-hd/releases/latest).
+1. Download the zip from [Releases](https://github.com/Deadpoodle/warbreeds-hd/releases/latest) (the one without `-mac` in its name).
 2. Copy `wsock32.dll`, `Fonts\`, `Menus\` and `Lang\` into your WarBreeds folder, next to `WARBREED.EXE`. On Steam, right-click WarBreeds in your library, then Manage > Browse local files.
 3. Start the game. The main menu shows the version at the bottom right and a new Settings item.
 
@@ -253,22 +253,15 @@ To uninstall, delete those files plus `WarBreedsHD.ini`, `WarBreedsHD-progress.i
 
 ### On an Apple Silicon Mac
 
-There is no ready-made Mac download: you build the launcher on your own Mac, which takes a few minutes. It copies your Steam or GOG game into its own folder and runs it with Wine. Your original game folder isn't changed.
+The Mac launcher copies your Steam or GOG game into its own folder and runs it with Wine, a free program that runs Windows software. Your original game folder isn't changed. You need macOS 13 or later.
 
-You need macOS 13 or later, the Xcode command line tools, [Homebrew](https://brew.sh), Rosetta and [Wine Stable for macOS](https://github.com/Gcenx/macOS_Wine_builds/releases) in Applications.
+macOS blocks both apps the first time, because neither is registered with Apple. To allow one, try to open it, then go to **System Settings > Privacy & Security**, scroll down and choose **Open Anyway** ([Apple's instructions](https://support.apple.com/en-us/102445)).
 
-1. Get the project and build the launcher:
+1. **Wine:** download `wine-stable-11.0_1-macos-x64.tar.xz` from [Wine Stable for macOS](https://github.com/Gcenx/macOS_Wine_builds/releases/tag/11.0_1), open it, and move **Wine Stable** to Applications. Open it once and allow it. If your Mac offers to install Rosetta, accept.
+2. **The launcher:** download the zip ending in `-mac` from [Releases](https://github.com/Deadpoodle/warbreeds-hd/releases/latest), open it, and move **WarBreeds HD** to Applications. Open it and allow it.
+3. The launcher looks for your game and imports it, or lets you choose the Windows folder that contains `WARBREED.EXE`. Then select **Play**.
 
-   ```bash
-   brew install mingw-w64
-   git clone https://github.com/Deadpoodle/warbreeds-hd.git
-   cd warbreeds-hd
-   ./script/build_and_run.sh --build
-   ```
-2. Open `dist/WarBreeds HD.app`. It looks for your game and imports it, or lets you choose the Windows folder that contains `WARBREED.EXE`.
-3. Select **Play**.
-
-Keep the app in the `dist` folder: **Check for updates** in the launcher builds each new release from there.
+**Check for updates** in the launcher tells you when there is a new release. To update, replace the app with the new one; your game and saves are kept elsewhere. You can also [build the launcher yourself](docs/macos.md#build-it-yourself).
 
 On a Mac the game uses the software renderer, so the widescreen menu art and the GPU movie scaling aren't available. Multiplayer hasn't been tested there. [docs/macos.md](docs/macos.md) has the details: downloading the game through Steam on a Mac, languages, where your saves are, and what to check if something goes wrong.
 
@@ -292,7 +285,7 @@ The DLL lands in `build/wsock32.dll`.
 brew install mingw-w64
 ./script/build_and_run.sh --build
 ```
-See [macOS setup and tests](docs/macos.md) for Wine, Steam downloads and the native test builds.
+The launcher lands in `dist/`. See [macOS setup and tests](docs/macos.md) for Wine, Steam downloads and the native test builds.
 
 **Linux (cross-compiling):**
 ```bash
