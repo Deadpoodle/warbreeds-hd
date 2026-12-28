@@ -15,6 +15,8 @@ An unofficial patch that makes **WarBreeds** (Red Orb Entertainment, 1998) run w
 - the game in French and German, or any language someone adds;
 - the game's own multiplayer, working again.
 
+**[Apple Silicon Macs](docs/macos.md)** can build an arm64 launcher that runs the Windows game and HD patch through Wine. The launcher imports a private copy from Steam or GOG.
+
 It needs your own copy of the game, and has been tested with the GOG.com and Steam releases (they have the same game files).
 
 The patch changes none of the game's files. It is a DLL that sits next to the game, so removing it puts everything back.
@@ -260,6 +262,13 @@ pacman -S mingw-w64-i686-gcc
 sh build.sh
 ```
 The DLL lands in `build/wsock32.dll`.
+
+**macOS (Apple Silicon):**
+```bash
+brew install mingw-w64
+./script/build_and_run.sh --build
+```
+See [macOS setup and tests](docs/macos.md) for Wine, Steam downloads and the native test builds.
 
 **Linux (cross-compiling):**
 ```bash

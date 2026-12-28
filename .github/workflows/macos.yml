@@ -1,0 +1,79 @@
+# Builds the Mac launcher and runs every Mac test that doesn't need the game's files.
+# Standard GitHub runners are free for public repositories. Nothing is uploaded or kept.
+name: macOS
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: &paths
+      - '.github/workflows/macos.yml'
+      - 'build.sh'
+      - 'lang/**'
+      - 'macos/**'
+      - 'script/**'
+      - 'src/**'
+      - 'tests/macos/**'
+      - 'tests/terrain_paint/**'
+      - 'third_party/**'
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: macos-15  # Apple Silicon
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0  # The update check compares this checkout with the latest release.
+          persist-credentials: false
+
+      - name: Install the Windows compiler
+        run: brew install mingw-w64
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: 1
+          HOMEBREW_NO_INSTALL_CLEANUP: 1
+
+      - name: Build the patch and the launcher
+        run: ./script/build_and_run.sh --build
+
+      - name: Launcher
+        run: ./tests/macos/launcher.sh
+
+      - name: Game discovery and language settings
+        run: |
+          xcrun swiftc -parse-as-library macos/Installation.swift tests/macos/discovery.swift -o build/discovery-tests
+          build/discovery-tests
+
+      - name: Updater
+        run: |
+          ./tests/macos/update.sh
+          "dist/WarBreeds HD.app/Contents/MacOS/WarBreedsHD" --check-updates
+
+      - name: Software drawing
+        run: |
+          clang++ -std=c++17 -arch arm64 -O2 -Wall -Wextra tests/macos/software.cpp -o build/software-test
+          build/software-test
+
+      - name: Terrain painter builds
+        run: ./tests/terrain_paint/build.sh --no-run
+
+      - name: The patch loads in Wine
+        env:
+          WINE: https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.0_1/wine-stable-11.0_1-macos-x64.tar.xz
+          SHA256: "b50dc50ec7f41d58b115a6b685d4d1315ba3c797bd3aa0f49213f2703cb82388"
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/wine.tar.xz" "$WINE"
+          echo "$SHA256  $RUNNER_TEMP/wine.tar.xz" | shasum -a 256 -c -
+          mkdir "$RUNNER_TEMP/wine"
+          tar -xf "$RUNNER_TEMP/wine.tar.xz" -C "$RUNNER_TEMP/wine"
+          export WBHD_WINE="$RUNNER_TEMP/wine/Wine Stable.app/Contents/Resources/wine/bin/wine"
+          ./tests/macos/wine-smoke.sh

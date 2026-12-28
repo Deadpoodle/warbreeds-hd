@@ -2,8 +2,20 @@
 # Build WarBreeds HD (wsock32.dll) with a 32-bit MinGW-w64 toolchain.
 #   Windows: MSYS2 mingw32 (C:/msys64/mingw32/bin on PATH, or set CXX)
 #   Linux:   CXX=i686-w64-mingw32-g++ ./build.sh
+#   macOS:   brew install mingw-w64 && ./build.sh
 set -e
 cd "$(dirname "$0")"
+if [ -z "${CXX:-}" ] && [ "$(uname -s)" = Darwin ]; then
+    # WARBREED.EXE loads an x86 DLL even when the host is Apple Silicon.
+    CXX=i686-w64-mingw32-g++
+    if ! command -v "$CXX" >/dev/null 2>&1; then
+        CXX="/opt/homebrew/bin/$CXX"
+        if [ ! -x "$CXX" ]; then
+            echo "Missing i686-w64-mingw32-g++. Run 'brew install mingw-w64' or set CXX to a 32-bit MinGW-w64 compiler." >&2
+            exit 1
+        fi
+    fi
+fi
 CXX=${CXX:-/c/msys64/mingw32/bin/g++.exe}
 mkdir -p build
 "$CXX" -std=c++17 ${EXTRA_FLAGS:-} -O2 -Wall -Wextra -Wno-cast-function-type -shared -static -s \

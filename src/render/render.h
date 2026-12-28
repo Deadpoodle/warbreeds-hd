@@ -69,6 +69,8 @@ struct Frame {
 // Cutscenes: show a movie frame (top-down BGRA) full-screen now, scaled to fit;
 // null ends the movie (the game's own frames are shown again).
 void ShowMovieFrame(const uint32_t* bgra, int w, int h);
+// Repaint the cached GDI cutscene without erasing the window in between.
+bool HandleMoviePaint(HWND hwnd, UINT msg);
 
 // Menus: the cursor image from layers.cpp (size^2, hotspot at the centre).
 void SetMenuCursor(const uint8_t* px, int size, int gameX, int gameY);
