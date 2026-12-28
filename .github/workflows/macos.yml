@@ -1,5 +1,6 @@
 # Builds the Mac launcher and runs every Mac test that doesn't need the game's files.
-# Standard GitHub runners are free for public repositories. Nothing is uploaded or kept.
+# Standard GitHub runners are free for public repositories.
+# The app from main is kept for a week: tools/release.sh puts it in the release.
 name: macOS
 
 on:
@@ -50,7 +51,7 @@ jobs:
 
       - name: Game discovery and language settings
         run: |
-          xcrun swiftc -parse-as-library macos/Installation.swift tests/macos/discovery.swift -o build/discovery-tests
+          xcrun swiftc -parse-as-library macos/Installation.swift macos/Updater.swift tests/macos/discovery.swift -o build/discovery-tests
           build/discovery-tests
 
       - name: Updater
@@ -62,6 +63,19 @@ jobs:
         run: |
           clang++ -std=c++17 -arch arm64 -O2 -Wall -Wextra tests/macos/software.cpp -o build/software-test
           build/software-test
+
+      - name: Pack the download and test it unpacked
+        run: |
+          zip="WarBreedsHD-$(awk -F'"' '/^#define WBHD_VERSION / {print $2}' src/version.h)-mac.zip"
+          ditto -c -k --keepParent "dist/WarBreeds HD.app" "dist/$zip"
+          ditto -x -k "dist/$zip" "$RUNNER_TEMP/download"
+          app="$RUNNER_TEMP/download/WarBreeds HD.app"
+          codesign --verify --deep --strict "$app"
+          [ "$(lipo -archs "$app/Contents/MacOS/WarBreedsHD")" = arm64 ]
+          ./tests/macos/launcher.sh "$app"
+          # Outside a checkout, the app looks for a newer download instead of building it.
+          "$app/Contents/MacOS/WarBreedsHD" --check-updates | tee "$RUNNER_TEMP/update"
+          grep -Eq '^(CURRENT|AVAILABLE) v[0-9.]+ download$' "$RUNNER_TEMP/update"
 
       - name: Terrain painter builds
         run: ./tests/terrain_paint/build.sh --no-run
@@ -77,3 +91,12 @@ jobs:
           tar -xf "$RUNNER_TEMP/wine.tar.xz" -C "$RUNNER_TEMP/wine"
           export WBHD_WINE="$RUNNER_TEMP/wine/Wine Stable.app/Contents/Resources/wine/bin/wine"
           ./tests/macos/wine-smoke.sh
+
+      - name: Keep the download
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          path: dist/WarBreedsHD-*-mac.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 7

@@ -247,8 +247,8 @@ struct Installation {
     func check() throws -> (wine: URL, exe: URL) {
         let exe = try executable(in: game)
         guard let wine else {
-            throw LauncherError("Install Wine Stable with WoW64 or set WBHD_WINE to its executable.",
-                                "Installiere Wine Stable mit WoW64 oder setze WBHD_WINE auf die ausführbare Wine-Datei.")
+            throw LauncherError("Wine Stable is missing. Download it from github.com/Gcenx/macOS_Wine_builds/releases and move it to Applications.",
+                                "Wine Stable fehlt. Lade es von github.com/Gcenx/macOS_Wine_builds/releases herunter und verschiebe es in den Ordner „Programme“.")
         }
         return (wine, exe)
     }

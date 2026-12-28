@@ -1,4 +1,4 @@
-// Build with macos/Installation.swift. No Steam client, Wine or game data needed.
+// Build with macos/Installation.swift and macos/Updater.swift. No Steam client, Wine or game data needed.
 import Darwin
 import Foundation
 
@@ -92,6 +92,21 @@ struct DiscoveryTest {
             fatalError("Language changed while playing")
         } catch is LauncherError {}
         precondition(install.gameLanguage() == "en")
-        print("PASS: game discovery, incomplete downloads, language settings and launch lock")
+
+        // A downloaded app compares its version with the release GitHub redirects to.
+        let releases = "https://github.com/Deadpoodle/warbreeds-hd/releases"
+        for (latest, installed, available) in [("0.23.0", "0.22.2", true), ("0.10.0", "0.9.4", true), ("1.0.0", "0.99.0", true),
+                                               ("0.23.0", "0.23.0", false), ("0.9.4", "0.10.0", false)] {
+            let release = try Release(redirect: releases + "/tag/v" + latest, installed: installed)
+            precondition(release.version == latest && release.available == available, "\(installed) and \(latest)")
+            precondition(release.page?.absoluteString == releases + "/tag/v" + latest)
+        }
+        for redirect in ["", releases, releases + "/tag/nightly", releases + "/tag/v1", releases + "/tag/v1.0/x"] {
+            do {
+                _ = try Release(redirect: redirect, installed: "0.1.0")
+                fatalError("Accepted \(redirect)")
+            } catch is LauncherError {}
+        }
+        print("PASS: game discovery, incomplete downloads, language settings, launch lock and release versions")
     }
 }

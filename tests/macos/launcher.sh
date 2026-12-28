@@ -1,8 +1,10 @@
 #!/bin/bash
 # Test the built launcher with a stand-in for Wine. No game data or Wine needed.
+# Usage: launcher.sh [app]   default: the app in dist
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-launcher="$PWD/dist/WarBreeds HD.app/Contents/MacOS/WarBreedsHD"
+app=${1:-"$PWD/dist/WarBreeds HD.app"}
+launcher="$app/Contents/MacOS/WarBreedsHD"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/wbhd-launcher.XXXXXXXX")
 trap 'rm -rf "$tmp"' EXIT
 export WBHD_HOME="$tmp/home" WBHD_WINE="$tmp/wine" SEEN="$tmp/seen"
@@ -35,7 +37,7 @@ played() { # expected language, music switch, then the --play arguments
 }
 "$launcher" --import "$tmp/source"
 game="$WBHD_HOME/Game"
-cmp "dist/WarBreeds HD.app/Contents/Resources/Patch/wsock32.dll" "$game/wsock32.dll"
+cmp "$app/Contents/Resources/Patch/wsock32.dll" "$game/wsock32.dll"
 played en off
 played fr off fr
 # The saved language stays until another one is asked for.

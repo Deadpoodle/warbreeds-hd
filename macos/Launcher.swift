@@ -21,7 +21,7 @@ struct Launcher {
                 print(source.path)
             case "--check-updates":
                 let release = try Updater().check()
-                print(release.available ? "AVAILABLE" : "CURRENT", release.tag, release.commit)
+                print(release.available ? "AVAILABLE" : "CURRENT", release.tag, release.commit.isEmpty ? "download" : release.commit)
             case "--play":
                 guard args.count <= 2 else { throw LauncherError("Use --play [en|de|fr]", "Aufruf mit --play [en|de|fr]") }
                 try install.play(language: args.dropFirst().first)
@@ -266,10 +266,22 @@ private struct LauncherView: View {
                                     ["OK"])
                     return
                 }
+                let versions = tr("Version \(release.version) is available. You have \(updater.installed).",
+                                  "Version \(release.version) ist verfügbar. Du hast \(updater.installed).",
+                                  "La version \(release.version) est disponible. Vous avez la \(updater.installed).") + "\n\n"
+                if !updater.inCheckout {
+                    let choice = updateAlert(tr("Update available", "Update verfügbar", "Mise à jour disponible"), versions + tr(
+                        "Download the Mac version from the release page, quit this app and replace it with the new one. Your game and saved games stay where they are.",
+                        "Lade die Mac-Version von der Release-Seite herunter, beende diese App und ersetze sie durch die neue. Dein Spiel und deine Spielstände bleiben, wo sie sind.",
+                        "Téléchargez la version Mac depuis la page de la version, quittez cette app et remplacez-la par la nouvelle. Votre jeu et vos sauvegardes restent en place."), [
+                        tr("Open download page", "Download-Seite öffnen", "Ouvrir la page de téléchargement"),
+                        tr("Later", "Später", "Plus tard")
+                    ])
+                    if choice == .alertFirstButtonReturn, let url = release.page { NSWorkspace.shared.open(url) }
+                    return
+                }
                 let title = tr("Install update?", "Update installieren?", "Installer la mise à jour ?")
-                let detail = tr("Version \(release.version) is available. You have \(updater.installed).",
-                                "Version \(release.version) ist verfügbar. Du hast \(updater.installed).",
-                                "La version \(release.version) est disponible. Vous avez la \(updater.installed).") + "\n\n" + tr(
+                let detail = versions + tr(
                     "The launcher will update your local copy of the project and build this release on your Mac. The previous app will be saved in dist/Backups. Your saved games stay untouched.",
                     "Der Launcher aktualisiert deine lokale Kopie des Projekts und baut diese Version auf deinem Mac. Die bisherige App bleibt unter dist/Backups erhalten. Deine Spielstände bleiben unverändert.",
                     "Le lanceur mettra à jour votre copie locale du projet et compilera cette version sur votre Mac. L’ancienne app sera conservée dans dist/Backups. Vos sauvegardes resteront intactes.")
@@ -279,7 +291,7 @@ private struct LauncherView: View {
                     tr("Release notes", "Versionshinweise", "Notes de version")
                 ])
                 if choice == .alertThirdButtonReturn,
-                   let url = release.notes {
+                   let url = release.page {
                     NSWorkspace.shared.open(url)
                 }
                 guard choice == .alertSecondButtonReturn else { return }
