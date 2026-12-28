@@ -289,12 +289,13 @@ struct Installation {
     }
 
     // Called off the main thread. The process owns the prefix for the entire game session.
-    func play(language: String = Installation.defaultLanguage) throws {
+    // Without a language, the player's saved setting is left alone.
+    func play(language: String? = nil) throws {
         let (binary, exe) = try check()
         let lock = try gameLock(for: exe)
         defer { close(lock) }
         try applyPatch(in: game)
-        try writeLanguage(language)
+        if let language { try writeLanguage(language) }
         let process = Process()
         process.executableURL = binary
         process.currentDirectoryURL = game
@@ -305,6 +306,8 @@ struct Installation {
         let digitalAudio = files.isReadableFile(atPath: game.appendingPathComponent("_inmm.dll").path)
             && files.fileExists(atPath: game.appendingPathComponent("MUSIC").path)
         env["WBHD_MAC_MUSIC"] = digitalAudio ? "1" : nil
+        // Buffered movie drawing. Off everywhere else.
+        env["WBHD_MAC_RENDER"] = "1"
         env["WINEPREFIX"] = root.appendingPathComponent("Prefix").path
         env["WINEDLLOVERRIDES"] = "wsock32=n,b;mscoree,mshtml="
         // Include Wine errors and exceptions even for a normal Finder launch.

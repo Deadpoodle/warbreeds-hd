@@ -43,8 +43,8 @@ if "$launcher" --import "$source_dir" 2>/dev/null; then echo "Duplicate import a
 cmp "$ini" "$WBHD_HOME/before.ini"
 log="$game/WarBreedsHD.log"
 if [[ ${2:-} == --movies ]]; then
-    # English must win even if the previous session left Language=de.
-    "$launcher" --play
+    # Asking for English must win even if the previous session left Language=de.
+    "$launcher" --play en
     grep -aF 'Language=en' "$ini"
     # English is the built-in string table. Only translations invoke lang::Set.
     if grep -aF 'lang: language de' "$log"; then exit 1; fi

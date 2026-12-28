@@ -27,6 +27,10 @@ int g_movieW, g_movieH;
 int g_movieScaling;      // 0 Enhanced, 1 Smooth, 2 Sharp
 bool g_movieOriginalSize;
 
+// The launcher sets WBHD_MAC_RENDER. Without it (Windows, and Wine on Linux)
+// movies are drawn straight to the window.
+const bool g_macRender = GetEnvironmentVariableA("WBHD_MAC_RENDER", nullptr, 0) != 0;
+
 // Wine can expose the black clear between two GDI calls to a window. Compose
 // the bars and scaled frame off-screen, then publish them with one BitBlt.
 struct MovieBuffer {
@@ -985,16 +989,16 @@ void ShowMovieFrame(const uint32_t* bgra, int w, int h) {
     }
     auto& buffer = g_movieBuffer;
     bool layoutChanged = cw != buffer.width || ch != buffer.height || !EqualRect(&buffer.dst, &dst);
-    if (!repaint && !changed && !layoutChanged && buffer.ready) return;
+    if (g_macRender && !repaint && !changed && !layoutChanged && buffer.ready) return;
     HDC dc = GetDC(g_hwnd);
     if (!dc) return;
-    if (buffer.ensure(dc, cw, ch)) {
+    BITMAPINFO bi{};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    if (g_macRender && buffer.ensure(dc, cw, ch)) {
         if (changed || layoutChanged || !buffer.ready) {
             buffer.ready = false;
             if (layoutChanged) PatBlt(buffer.dc, 0, 0, cw, ch, BLACKNESS);
             buffer.dst = dst;
-            BITMAPINFO bi{};
-            bi.bmiHeader = {sizeof(BITMAPINFOHEADER), w, -h, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
             int lines = StretchDIBits(buffer.dc, dst.left, dst.top, dw, dh, 0, 0, w, h,
                                       g_movieFrame.data(), &bi, DIB_RGB_COLORS, SRCCOPY);
             buffer.ready = lines > 0;
@@ -1003,7 +1007,14 @@ void ShowMovieFrame(const uint32_t* bgra, int w, int h) {
         }
         buffer.present(dc);
     } else {
-        g_log("gdi: could not allocate movie buffer %dx%d", cw, ch);
+        static bool warned;
+        if (g_macRender && !warned) {
+            warned = true;
+            g_log("gdi: could not allocate movie buffer %dx%d, drawing directly", cw, ch);
+        }
+        PatBlt(dc, 0, 0, cw, ch, BLACKNESS);
+        SetStretchBltMode(dc, HALFTONE);
+        StretchDIBits(dc, dst.left, dst.top, dw, dh, 0, 0, w, h, g_movieFrame.data(), &bi, DIB_RGB_COLORS, SRCCOPY);
     }
     ReleaseDC(g_hwnd, dc);
 }

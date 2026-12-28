@@ -20,11 +20,11 @@ struct Launcher {
                 guard let source = install.discoveredGame() else { exit(1) }
                 print(source.path)
             case "--check-updates":
-                let revision = try Updater().check()
-                print(revision.count == 0 ? "CURRENT" : "AVAILABLE", revision.commit, revision.count)
+                let release = try Updater().check()
+                print(release.available ? "AVAILABLE" : "CURRENT", release.tag, release.commit)
             case "--play":
                 guard args.count <= 2 else { throw LauncherError("Use --play [en|de|fr]", "Aufruf mit --play [en|de|fr]") }
-                try install.play(language: args.dropFirst().first ?? Installation.defaultLanguage)
+                try install.play(language: args.dropFirst().first)
             default:
                 print("Wine", try install.check().wine.path)
                 print("Game", install.game.path)
@@ -87,7 +87,7 @@ private struct LauncherView: View {
     @State private var error: String?
     @State private var controls = false
     @State private var searched = false
-    @State private var language = Installation.defaultLanguage
+    @State private var language = Installation().gameLanguage()
     @State private var savingLanguage = false
 
     func tr(_ english: String, _ german: String, _ french: String) -> String {
@@ -241,7 +241,7 @@ private struct LauncherView: View {
         alert.messageText = title
         alert.informativeText = detail
         for button in buttons { alert.addButton(withTitle: button) }
-        // Only a deliberate selection may install a revision.
+        // Only a deliberate selection may install an update.
         if buttons.count == 3 {
             alert.buttons[0].keyEquivalent = "\u{1b}"
             alert.buttons[1].keyEquivalent = ""
@@ -256,32 +256,35 @@ private struct LauncherView: View {
         Task { @MainActor in
             defer { busy = nil }
             do {
-                let revision = try await Task.detached { try updater.check() }.value
-                let source = "Deadpoodle/warbreeds-hd · main · " + revision.shortID
-                if revision.count == 0 {
+                let release = try await Task.detached { try updater.check() }.value
+                if !release.available {
                     _ = updateAlert(tr("WarBreeds HD is up to date.", "WarBreeds HD ist aktuell.",
-                                       "WarBreeds HD est à jour."), source, ["OK"])
+                                       "WarBreeds HD est à jour."),
+                                    tr("You have version \(updater.installed). The latest release is \(release.version).",
+                                       "Du hast Version \(updater.installed). Die neueste Version ist \(release.version).",
+                                       "Vous avez la version \(updater.installed). La dernière version est la \(release.version)."),
+                                    ["OK"])
                     return
                 }
                 let title = tr("Install update?", "Update installieren?", "Installer la mise à jour ?")
-                let unit = revision.count == 1 ? tr("commit", "Commit", "commit") : tr("commits", "Commits", "commits")
-                let count = "\(revision.count) \(unit)"
-                let detail = source + "  (\(count))\n\n" + tr(
-                    "The launcher will update your local branch and run the selected revision’s build scripts on this Mac. The previous app will be saved in dist/Backups. Your saved games stay untouched.",
-                    "Der Launcher aktualisiert deinen lokalen Branch und führt die Build-Skripte der ausgewählten Version auf diesem Mac aus. Die bisherige App bleibt unter dist/Backups erhalten. Deine Spielstände bleiben unverändert.",
-                    "Le lanceur mettra à jour votre branche locale et exécutera les scripts de compilation de la révision choisie sur ce Mac. L’ancienne app sera conservée dans dist/Backups. Vos sauvegardes resteront intactes.")
+                let detail = tr("Version \(release.version) is available. You have \(updater.installed).",
+                                "Version \(release.version) ist verfügbar. Du hast \(updater.installed).",
+                                "La version \(release.version) est disponible. Vous avez la \(updater.installed).") + "\n\n" + tr(
+                    "The launcher will update your local copy of the project and build this release on your Mac. The previous app will be saved in dist/Backups. Your saved games stay untouched.",
+                    "Der Launcher aktualisiert deine lokale Kopie des Projekts und baut diese Version auf deinem Mac. Die bisherige App bleibt unter dist/Backups erhalten. Deine Spielstände bleiben unverändert.",
+                    "Le lanceur mettra à jour votre copie locale du projet et compilera cette version sur votre Mac. L’ancienne app sera conservée dans dist/Backups. Vos sauvegardes resteront intactes.")
                 let choice = updateAlert(title, detail, [
                     tr("Cancel", "Abbrechen", "Annuler"),
                     tr("Install", "Installieren", "Installer"),
-                    tr("View on GitHub", "Auf GitHub ansehen", "Voir sur GitHub")
+                    tr("Release notes", "Versionshinweise", "Notes de version")
                 ])
                 if choice == .alertThirdButtonReturn,
-                   let url = URL(string: "https://github.com/Deadpoodle/warbreeds-hd/commit/" + revision.commit) {
+                   let url = release.notes {
                     NSWorkspace.shared.open(url)
                 }
                 guard choice == .alertSecondButtonReturn else { return }
                 busy = tr("Installing update…", "Update läuft …", "Mise à jour en cours…")
-                try await Task.detached { try updater.install(revision) }.value
+                try await Task.detached { try updater.install(release) }.value
                 _ = updateAlert(tr("Update installed", "Update installiert", "Mise à jour installée"),
                     tr("Quit and reopen WarBreeds HD to use the new version.",
                        "Beende WarBreeds HD und öffne die App erneut, um die neue Version zu nutzen.",
@@ -328,7 +331,7 @@ private struct LauncherView: View {
             do { try await Task.detached { try copy.importGame(from: source) }.value }
             catch { self.error = message(for: error) }
             installed = copy.installed
-            language = Installation.defaultLanguage
+            language = copy.gameLanguage()
             busy = nil
         }
     }
@@ -337,9 +340,8 @@ private struct LauncherView: View {
         guard busy == nil, !savingLanguage else { return }
         busy = tr("Game running", "Spiel läuft", "Jeu en cours")
         let copy = install
-        let selected = language
         Task {
-            do { try await Task.detached { try copy.play(language: selected) }.value }
+            do { try await Task.detached { try copy.play() }.value }
             catch { self.error = message(for: error) }
             installed = copy.installed
             language = copy.gameLanguage()

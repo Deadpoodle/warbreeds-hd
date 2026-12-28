@@ -13,7 +13,14 @@ cat >"$tmp/bin/codesign" <<'STUB'
 #!/bin/bash
 [[ "$1" == --verify && "$2" == --deep && "$3" == --strict && -d "$4" && "${TEST_MODE:-}" != signature ]]
 STUB
-chmod +x "$tmp/bin/codesign"
+# Stands in for GitHub's redirect to the latest release.
+cat >"$tmp/bin/curl" <<'STUB'
+#!/bin/bash
+[[ "${!#}" == https://github.com/Deadpoodle/warbreeds-hd/releases/latest && -s "$RELEASE" ]] || exit 22
+printf 'https://github.com/Deadpoodle/warbreeds-hd/releases%s' "$(cat "$RELEASE")"
+STUB
+chmod +x "$tmp/bin/codesign" "$tmp/bin/curl"
+export RELEASE="$tmp/release"
 git config --global user.name Fixture
 git config --global user.email fixture@example.invalid
 git config --global "url.file://$tmp/upstream.insteadOf" https://github.com/Deadpoodle/warbreeds-hd.git
@@ -21,12 +28,7 @@ git init -q -b main "$tmp/upstream"
 cd "$tmp/upstream"
 printf 'dist/\nbuild/\n' >.gitignore
 echo original >source
-git add .
-git commit -qm base
-old=$(git rev-parse HEAD)
-git clone -q . "$TEST_ROOT"
-cd "$TEST_ROOT"
-git switch -qc feature/apple-silicon
+touch apple-support
 mkdir script
 cp "$repo/script/update_macos.sh" script/
 cat >script/build_and_run.sh <<'STUB'
@@ -38,7 +40,7 @@ case "${TEST_MODE:-}" in
     build) exit 3 ;;
     changed) echo user >"$TEST_ROOT/concurrent-edit" ;;
     changed_app) echo user >"$TEST_ROOT/dist/WarBreeds HD.app/edited" ;;
-    changed_branch) git -C "$TEST_ROOT" switch -q feature/apple-silicon ;;
+    changed_branch) git -C "$TEST_ROOT" switch -q other ;;
     incomplete) exit 0 ;;
     blocked) touch "$TEST_ROOT/.git/index.lock" ;;
 esac
@@ -52,93 +54,106 @@ STUB
 chmod +x script/build_and_run.sh
 touch apple-support
 git add .
-git commit -qm apple
+git commit -qm base
+# Commit a change upstream, and publish a commit as the latest release.
+change() {
+    echo "$1" >"$tmp/upstream/source"
+    git -C "$tmp/upstream" commit -qam "$1"
+    git -C "$tmp/upstream" rev-parse HEAD
+}
+publish() { git -C "$tmp/upstream" tag "${@:2}" "$1"; echo "/tag/$1" >"$RELEASE"; }
+publish v0.9
 start=$(git rev-parse HEAD)
+git clone -q . "$TEST_ROOT"
+cd "$TEST_ROOT"
 app="dist/WarBreeds HD.app"
 mkdir -p "$app" dist/Runtime
 echo old >"$app/original"
 echo runtime >dist/Runtime/keep
 update() { ./script/update_macos.sh "$@"; }
-reject() {
-    local previous
-    previous=$(git rev-parse HEAD)
-    if update "$@" >"$tmp/out" 2>"$tmp/error"; then echo "Unexpected success: $*" >&2; exit 1; fi
-    [[ "$previous" == "$(git rev-parse HEAD)" && ! -s "$tmp/out" ]]
+clean() {
     [[ -z "$(git for-each-ref refs/wbhd-check/)" && ! -e .git/wbhd-update.lock ]]
     [[ "$(git worktree list --porcelain | grep -c '^worktree ')" == 1 ]]
     [[ "$(cat dist/Runtime/keep)" == runtime ]]
+}
+reject() { # expected message, then the arguments
+    local previous
+    previous=$(git rev-parse HEAD)
+    if update "${@:2}" >"$tmp/out" 2>"$tmp/error"; then echo "Unexpected success: ${*:2}" >&2; exit 1; fi
+    grep -q "$1" "$tmp/error" || { echo "Expected '$1' but got:" >&2; cat "$tmp/error" >&2; exit 1; }
+    [[ "$previous" == "$(git rev-parse HEAD)" && ! -s "$tmp/out" ]]
+    clean
     if [[ "$previous" == "$start" ]]; then [[ "$(cat "$app/original")" == old ]]; fi
 }
-[[ "$(update check)" == "CURRENT $old" ]]
-reject install "$old"
-reject install abc
-echo newer >"$tmp/upstream/source"
-git -C "$tmp/upstream" commit -qam changed
-first=$(git -C "$tmp/upstream" rev-parse HEAD)
-[[ "$(update check)" == "AVAILABLE $first 1" ]]
-echo second >"$tmp/upstream/second"
-git -C "$tmp/upstream" add second
-git -C "$tmp/upstream" commit -qm second
-new=$(git -C "$tmp/upstream" rev-parse HEAD)
-[[ "$(update check)" == "AVAILABLE $new 2" ]]
-reject install "$first"
-reject install "$old"
+[[ "$(update check)" == "CURRENT v0.9 $start" ]]
+reject 'Already up to date' install "$start"
+reject 'full 40-character' install abc
+
+# Work on main that isn't released yet is never offered or installed.
+unreleased=$(change unreleased)
+[[ "$(update check)" == "CURRENT v0.9 $start" ]]
+reject 'different release' install "$unreleased"
+
+# The lookup has to name a published version.
+for answer in '' /tag/nightly /tag/v1 "/tag/v1.0;id" /tag/v0.9/extra; do
+    echo "$answer" >"$RELEASE"
+    reject 'Could not read the latest' check
+done
+: >"$RELEASE"
+reject 'Could not look up' check
+echo /tag/v9.9 >"$RELEASE"
+reject 'Could not fetch WarBreeds HD v9.9' check
+
+first=$(change first)
+publish v0.10.0
+[[ "$(update check)" == "AVAILABLE v0.10.0 $first" ]]
+new=$(change second)
+publish v0.10.1 -a -m "An annotated tag"
+later=$(change "not released")
+[[ "$(update check)" == "AVAILABLE v0.10.1 $new" ]]
+clean
+reject 'different release' install "$first"
+reject 'different release' install "$later"
 git switch -qc other
-reject install "$new"
-git switch -q feature/apple-silicon
+reject 'Switch to main first' install "$new"
+git switch -q main
 touch unsaved
-reject install "$new"
+reject 'Commit or stash' install "$new"
 rm unsaved
-for mode in build incomplete signature changed changed_app blocked; do
-    TEST_MODE=$mode reject install "$new"
+while read -r mode message; do
+    TEST_MODE=$mode reject "$message" install "$new"
     case "$mode" in
         changed) [[ "$(cat concurrent-edit)" == user ]]; rm concurrent-edit ;;
         changed_app) [[ "$(cat "$app/edited")" == user ]]; rm "$app/edited" ;;
+        changed_branch) [[ "$(git branch --show-current)" == other ]]; git switch -q main ;;
         blocked) rm .git/index.lock ;;
     esac
-done
-[[ "$(update install "$new")" == "INSTALLED $new" ]]
-[[ "$(cat "$app/Contents/MacOS/WarBreedsHD")" == newer ]]
+done <<'MODES'
+build Build failed
+incomplete did not build a complete launcher
+signature Invalid launcher signature
+changed Commit or stash
+changed_app installed app changed
+changed_branch Switch to main first
+blocked Restoring the previous launcher
+MODES
+[[ "$(update install "$new")" == "INSTALLED v0.10.1 $new" ]]
+clean
+[[ "$(git rev-parse HEAD)" == "$new" && "$(git branch --show-current)" == main ]]
+[[ "$(cat "$app/Contents/MacOS/WarBreedsHD")" == second ]]
 [[ "$(cat dist/Backups/"$start"-*/"WarBreeds HD.app/original")" == old ]]
-[[ -f apple-support && "$(cat dist/Runtime/keep)" == runtime && -z "$(git status --porcelain)" ]]
-[[ "$(update check)" == "CURRENT $new" ]]
-echo local >source
-git commit -qam local
-echo upstream >"$tmp/upstream/source"
-git -C "$tmp/upstream" commit -qam conflict
-reject install "$(git -C "$tmp/upstream" rev-parse HEAD)"
-[[ "$(cat source)" == local && "$(cat "$app/Contents/MacOS/WarBreedsHD")" == newer ]]
+[[ -z "$(git status --porcelain)" && "$(update check)" == "CURRENT v0.10.1 $new" ]]
 
-# A fresh upstream checkout already includes Mac support on main.
-cp -R script apple-support "$tmp/upstream/"
-git -C "$tmp/upstream" add script apple-support
-git -C "$tmp/upstream" commit -qm "Mac support"
-TEST_ROOT="$tmp/main clone"
-git clone -q "$tmp/upstream" "$TEST_ROOT"
-cd "$TEST_ROOT"
-start=$(git rev-parse HEAD)
-git branch feature/apple-silicon
-mkdir -p "$app" dist/Runtime
-echo old >"$app/original"
-echo runtime >dist/Runtime/keep
-echo next >"$tmp/upstream/source"
-git -C "$tmp/upstream" commit -qam next
-next=$(git -C "$tmp/upstream" rev-parse HEAD)
-[[ "$(update check)" == "AVAILABLE $next 1" ]]
-# Both branches are allowed and point at the same commit, but a switch must abort.
-TEST_MODE=changed_branch reject install "$next"
-[[ "$(git branch --show-current)" == feature/apple-silicon ]]
-git switch -q main
-[[ "$(update install "$next")" == "INSTALLED $next" ]]
-[[ "$(git rev-parse HEAD)" == "$next" && "$(git branch --show-current)" == main ]]
-[[ "$(cat "$app/Contents/MacOS/WarBreedsHD")" == next && "$(update check)" == "CURRENT $next" ]]
-# Even non-conflicting local commits must never be merged into main by the updater.
+# A player whose checkout is ahead of the latest release isn't offered an older one.
+git pull -q --ff-only
+[[ "$(git rev-parse HEAD)" == "$later" && "$(update check)" == "CURRENT v0.10.1 $new" ]]
+
+# Even non-conflicting local commits must never be merged by the updater.
 touch local-only
 git add local-only
 git commit -qm local
-echo later >"$tmp/upstream/source"
-git -C "$tmp/upstream" commit -qam later
-reject install "$(git -C "$tmp/upstream" rev-parse HEAD)"
-grep -q 'Cannot fast-forward' "$tmp/error"
-[[ -f local-only && "$(cat "$app/Contents/MacOS/WarBreedsHD")" == next ]]
-echo 'PASS: offline update, main fast-forward, divergence, stale SHA, branch switch, dirty tree, build, signature, race, rollback, backup and conflict'
+last=$(change last)
+publish v0.11.0
+reject 'Cannot fast-forward to v0.11.0' install "$last"
+[[ -f local-only && "$(cat "$app/Contents/MacOS/WarBreedsHD")" == second ]]
+echo 'PASS: offline release update, unreleased work ignored, bad lookups, stale release, branch, dirty tree, build, signature, race, rollback, backup and divergence'

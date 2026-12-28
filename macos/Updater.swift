@@ -1,14 +1,18 @@
 import Foundation
 
-// The launcher is a local checkout build. Update the Mac branch, never the player's files.
-struct Upstream {
+// The launcher is a local checkout build. Only published releases are offered, and
+// an update never touches the player's files.
+struct Release {
+    let tag: String
     let commit: String
-    let count: Int
-    var shortID: String { String(commit.prefix(8)) }
+    let available: Bool
+    var version: String { String(tag.dropFirst()) }
+    var notes: URL? { URL(string: "https://github.com/Deadpoodle/warbreeds-hd/releases/tag/" + tag) }
 }
 
 struct Updater {
     let application = Bundle.main.bundleURL.resolvingSymlinksInPath()
+    let installed = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "?"
     let log = Installation().root.appendingPathComponent("Update.log")
 
     private func run(_ arguments: [String]) throws -> [String] {
@@ -46,19 +50,17 @@ struct Updater {
         return String(decoding: data, as: UTF8.self).split(whereSeparator: \.isWhitespace).map(String.init)
     }
 
-    func check() throws -> Upstream {
+    func check() throws -> Release {
         let reply = try run(["check"])
-        if reply.count >= 2 && reply[1].count == 40 && reply[1].allSatisfy(\.isHexDigit) {
-            if reply[0] == "CURRENT" { return Upstream(commit: reply[1], count: 0) }
-            if reply[0] == "AVAILABLE", reply.count == 3, let count = Int(reply[2]), count > 0 {
-                return Upstream(commit: reply[1], count: count)
-            }
+        guard reply.count == 3, ["CURRENT", "AVAILABLE"].contains(reply[0]), reply[1].hasPrefix("v"),
+              reply[2].count == 40, reply[2].allSatisfy(\.isHexDigit) else {
+            throw LauncherError("Unrecognized update status.", "Unbekannter Update-Status.")
         }
-        throw LauncherError("Unrecognized update status.", "Unbekannter Update-Status.")
+        return Release(tag: reply[1], commit: reply[2], available: reply[0] == "AVAILABLE")
     }
 
-    func install(_ revision: Upstream) throws {
-        guard try run(["install", revision.commit]) == ["INSTALLED", revision.commit] else {
+    func install(_ release: Release) throws {
+        guard try run(["install", release.commit]) == ["INSTALLED", release.tag, release.commit] else {
             throw LauncherError("Check the installed revision in Update.log.",
                                 "Bitte prüfe die installierte Version in Update.log.")
         }

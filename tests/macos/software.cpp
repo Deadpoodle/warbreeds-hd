@@ -19,7 +19,21 @@ int main() {
     // Smooth zoom uses a fractional source box, independent of layer size.
     screen.begin(4, 1);
     screen.blit({1, 2, 3, 4}, 4, 1, palette, false, 0.75, 0, 2, 1, 0, 0, 4, 1);
-    assert((screen.pixels == std::vector<uint32_t>{10,20,20,30}));
+    // A destination pixel that straddles two source pixels blends them.
+    assert((screen.pixels == std::vector<uint32_t>{15,20,25,30}));
     screen.blit({}, 2, 2, palette, true, 0, 0, 2, 2, 0, 0, 2, 2);
-    assert(screen.pixels[0] == 10);
+    assert(screen.pixels[0] == 15);
+    // 1.5x: whole pixels stay crisp and only the shared edge is mixed.
+    screen.begin(3, 1);
+    screen.blit({1, 3}, 2, 1, palette, false, 0, 0, 2, 1, 0, 0, 3, 1);
+    assert((screen.pixels == std::vector<uint32_t>{10,20,30}));
+    // The edge of a see-through layer fades into what is below it.
+    screen.begin(3, 1);
+    screen.pixels.assign(3, 100);
+    screen.blit({0, 4}, 2, 1, palette, true, 0, 0, 2, 1, 0, 0, 3, 1);
+    assert(screen.pixels[0] == 100 && screen.pixels[1] > 60 && screen.pixels[1] < 75 && screen.pixels[2] == 40);
+    // Pixels outside the source box belong to other elements and must not bleed in.
+    screen.begin(3, 1);
+    screen.blit({4, 1, 1, 4}, 4, 1, palette, false, 1, 0, 2, 1, 0, 0, 3, 1);
+    assert((screen.pixels == std::vector<uint32_t>{10,10,10}));
 }

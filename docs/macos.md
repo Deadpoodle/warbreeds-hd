@@ -36,21 +36,20 @@ folder. Quitting the game and starting it again worked during testing.
 
 ### Language and updates
 
-Every new launcher session starts in English regardless of the system language
-or the previous session. The three flags switch between German, English and
-French for the current session. The selection updates
-the launcher menu immediately and sets the game's text language for the next run.
+The launcher starts in the language saved in `WarBreedsHD.ini`, or English for a
+new installation. The three flags switch between German, English and French. The
+selection updates the launcher menu immediately and sets the game's text language
+for the next run. A language chosen in the game's own Settings is kept.
 The launcher preserves other INI settings. Quit the game before changing language.
 
-**Check for updates** compares your local project with the main branch of
-[Deadpoodle/warbreeds-hd](https://github.com/Deadpoodle/warbreeds-hd).
-Review the revision on GitHub before confirming. Keep the app in `dist` in a
-clean Git checkout with the build tools installed. On `main`, the updater only
-accepts a fast-forward. For existing `feature/apple-silicon` checkouts it merges
-the confirmed revision locally, which requires a configured Git identity.
-The updater runs the selected revision's build scripts in a temporary worktree
+**Check for updates** looks for a newer published release of
+[Deadpoodle/warbreeds-hd](https://github.com/Deadpoodle/warbreeds-hd/releases).
+Unreleased work on `main` is never offered. The release notes are linked before you
+confirm. Keep the app in `dist` in a clean Git checkout of `main` with the build tools
+installed. The updater only accepts a fast-forward to the commit the release points to.
+The updater runs that release's build scripts in a temporary worktree
 on your Mac and verifies the resulting app's ad hoc signature.
-A conflict or failed build leaves the previous app in place. Successful updates
+Local commits or a failed build leave the previous app in place. Successful updates
 keep the previous bundle in `dist/Backups`. Reopen the app to use the update.
 The Steam installation, Wine and game saves are outside the update. See
 `Update.log` in the application support folder for diagnostics.
@@ -134,12 +133,17 @@ build/software-test
 xcrun swiftc -parse-as-library macos/Installation.swift tests/macos/discovery.swift -o build/discovery-tests
 build/discovery-tests
 ./tests/macos/update.sh
+./tests/macos/launcher.sh
 ./tests/terrain_paint/build.sh --no-run
 ./tests/macos/wine-smoke.sh
 ./tests/macos/game-smoke.sh "/path/to/WarBreeds"
 ./tests/macos/game-smoke.sh "/path/to/WarBreeds" --movies
 ./tests/macos/game-smoke.sh "/path/to/WarBreeds" --audio
 ```
+
+The launcher test uses a stand-in for Wine and an empty game folder to check the saved
+language and the settings passed to the game. GitHub runs everything down to the Wine
+probe for each pull request that touches these files (`.github/workflows/macos.yml`).
 
 The Wine probe runs without game data and checks that the local x86 DLL actually
 loaded. The game tests use separate copies under `build/`. The default mode runs a German skirmish
